@@ -361,4 +361,26 @@ namespace MxdJsonExporter.DataModel
         [JsonProperty("text_field", NullValueHandling = NullValueHandling.Ignore)]
         public string TextField { get; set; }
     }
+
+    // 这里是记录每轮对话信息的
+    public class ConversationSnapshot
+    {
+        [JsonProperty("round")]
+        public int Round { get; set; }
+
+        [JsonProperty("session_id")]
+        public string SessionId { get; set; }
+
+        [JsonProperty("user_message")]
+        public string UserMessage { get; set; }
+
+        [JsonProperty("ai_reply")]
+        public string AiReply { get; set; }
+
+        [JsonProperty("style_json")]
+        public string StyleJsonContent { get; set; }
+
+        [JsonProperty("timestamp")]
+        public DateTime Timestamp { get; set; }
+    }
 }

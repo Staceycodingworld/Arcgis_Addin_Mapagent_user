@@ -22,18 +22,28 @@ namespace MxdJsonExporter
         private readonly MapDesignManager _mapDesigner;
         // 定义当前页码和页大小（作为类的字段，方便分页时使用）
         private int _currentPage = 1;
-        private const int _pageSize = 10;
+        private const int _pageSize = 8;
         private const int MaxPage = 30;
         // 先最开始给一个示意值，后面调整
         private int total_page = 30;
         private string _currentCategory = null;
         private string _currentKeyword = null;
+        private bool _isLoading = false; // 增加一个加载状态锁
+
+
         // 新增：定义在 StyleTransfer 类内部的私有辅助类（替代 Tuple）
+        //private class ImageDownloadResult
+        //{
+        //    public StyleImageInfo Item { get; set; } // ⚠️ 请替换为你实际的数据模型类型名
+        //    public byte[] Bytes { get; set; }
+        //}
+
         private class ImageDownloadResult
         {
-            public StyleImageInfo Item { get; set; } // ⚠️ 请替换为你实际的数据模型类型名
-            public byte[] Bytes { get; set; }
+            public StyleImageInfo Item { get; set; }
+            public Bitmap IndependentBitmap { get; set; } // ✅ 改为直接持有独立位图
         }
+
         // 在构造函数或 Load 事件中绑定
         private System.Windows.Forms.Timer _resizeTimer;
         // 使用 Action<string> 表示这个事件触发时会携带一个 string 类型的数据（image_id）
@@ -119,6 +129,7 @@ namespace MxdJsonExporter
         {
             if (disposing)
             {
+                ClearImageCards();
                 // 取消订阅，否则 DockWindow 关闭后 Watcher 仍持有引用
                 if (_runtime?.EventWatcher != null)
                     _runtime.EventWatcher.DocumentClosed -= OnDocumentClosedAsync;
@@ -183,7 +194,8 @@ namespace MxdJsonExporter
             _currentPage = 1;
             await LoadGalleryData(); // 不传参 = 加载第1页、全部分类
             // 2. 数据加载完成后，立即调用此方法初始化 UI 状态
-            UpdatePageLinkState();
+            // ✅ 使用 SafeInvoke 确保在 UI 线程上更新 LinkLabel 状态，修复跨线程异常
+            SafeInvoke(UpdatePageLinkState);
         }
 
 
@@ -207,9 +219,9 @@ namespace MxdJsonExporter
         /// <summary>
         /// 创建单个图片卡片控件
         /// </summary>
-        private PictureBox CreateImageCard(ImageDownloadResult result)
+        private PictureBox CreateImageCard(ImageDownloadResult result, int imgWidth)
         {
-            int imgWidth = GetCardWidth();
+            //int imgWidth = GetCardWidth();
 
             var pb = new PictureBox
             {
@@ -219,58 +231,122 @@ namespace MxdJsonExporter
                 Margin = new Padding(10),
                 BorderStyle = BorderStyle.FixedSingle,
                 Tag = result.Item,
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                //Image = result.IndependentBitmap // ✅ 直接赋值，零耗时
             };
 
             // ✅ 安全加载图片：使用 Bitmap 深拷贝，避免 MemoryStream 释放后图片失效
-            if (result.Bytes != null && result.Bytes.Length > 0)
+            //if (result.Bytes != null && result.Bytes.Length > 0)
+            //{
+            //    byte[] imageBytes = result.Bytes;
+            //    try
+            //    {
+            //        using (var ms = new MemoryStream(result.Bytes))
+            //        {
+            //            // 从流中创建临时 Bitmap，此时它仍然依赖这个流
+            //            using (var tempBitmap = new Bitmap(ms))
+            //            {
+            //                // 【关键步骤】：创建一个新的 Bitmap 副本（深拷贝）
+            //                // 这会强制 GDI+ 将像素数据完全读入内存，
+            //                // 从而让新对象彻底脱离 MemoryStream 和 tempBitmap
+            //                pb.Image = new Bitmap(tempBitmap);
+            //            }
+            //            // tempBitmap 在这里被自动 Dispose，释放底层 GDI 句柄
+            //        }
+            //    }
+            //    catch (Exception ex)
+            //    {
+            //        FileLogger.Error($"[UI] 图片解码失败: {result.Item?.ThumbnailUrl}", ex);
+            //    }
+            //}
+            if(result.IndependentBitmap != null)
             {
-                try
-                {
-                    using (var ms = new MemoryStream(result.Bytes))
-                    using (var temp = Image.FromStream(ms))
-                    pb.Image = new Bitmap(temp);
-                }
-                catch (Exception ex)
-                {
-                    FileLogger.Error($"[UI] 图片解码失败: {result.Item?.ThumbnailUrl}", ex);
-                }
+                pb.Image = result.IndependentBitmap;
+                // ✅ 绑定具名方法（替代原来的 Lambda）
+                pb.Click += ImageCard_Click;
+            }
+            else
+            {
+                // ✅ 无图时，利用 Text 属性显示占位提示
+                pb.Font = new Font("Microsoft YaHei", 9f);
+                pb.ForeColor = Color.Gray;
+                //pb.TextAlign = ContentAlignment.MiddleCenter;
+                pb.Text = "加载中...";
             }
 
-            // ✅ 点击事件：打开预览窗体
-            pb.Click += (s, e) =>
-            {
-                this.Cursor = Cursors.WaitCursor;
-                try
-                {
-                    using (var viewer = new PhotoStyleViewer(result.Item, _mapDesigner, _stateManager))
-                    {
-                        // 订阅弹窗事件
-                        viewer.OnApplyAndSwitchRequested += () =>
-                        {
-                            // 转发事件
-                            OnSwitchToChatRequested?.Invoke(result.Item.ImageId);
-                        };
-                        // 注意：在 ArcMap 中弹窗，建议传入主窗体句柄作为 Owner，防止弹窗掉到 ArcMap 后面去
-                        viewer.ShowDialog(Control.FromHandle(new IntPtr(ArcMap.Application.hWnd)));
-                    }                
-                }
-                catch (Exception ex)
-                {
-                    FileLogger.Error($"[UI] 打开预览窗体失败: {ex.Message}");
-                    MessageBox.Show($"打开预览窗体失败: {ex.Message}", "错误",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-                finally
-                {
-                    this.Cursor = Cursors.Default;
-                }
-            };
+
 
             return pb;
         }
 
+        // 不使用匿名函数，防止内存泄露
+        private void ImageCard_Click(object sender, EventArgs e)
+        {
+            // ✅ 安全转换：如果类型不匹配，结果为 null
+            var pb = sender as PictureBox;
+            var item = pb?.Tag as StyleImageInfo;
 
+            if (pb == null || item == null)
+            {
+                return;
+            }
+
+            this.Cursor = Cursors.WaitCursor;
+            try
+            {
+                string selectedImageId = null;
+
+                // ❌ 删除了原来的 viewer.OnApplyAndSwitchRequested += ... 
+                // ✅ 改为标准的模态对话框数据获取模式
+                using (var viewer = new PhotoStyleViewer(item, _mapDesigner, _stateManager))
+                {
+                    var arcMapOwner = Control.FromHandle(new IntPtr(ArcMap.Application.hWnd));
+                    var dialogResult = viewer.ShowDialog(arcMapOwner);
+
+                    // 只有当用户明确点击"应用/确认"且 ID 有效时才记录
+                    if (dialogResult == DialogResult.OK && !string.IsNullOrEmpty(viewer.SelectedImageId))
+                    {
+                        selectedImageId = viewer.SelectedImageId;
+                        FileLogger.Info($"[StyleTransfer] 用户确认应用风格，ID: {selectedImageId}");
+                    }
+                    else
+                    {
+                        FileLogger.Info($"[StyleTransfer] 预览窗口关闭，DialogResult: {dialogResult}, SelectedId: {viewer.SelectedImageId ?? "null"}");
+                    }
+                } // ← viewer 在此处被安全 Dispose，不会有任何事件残留
+
+                // ✅ 在 using 块外部触发上层事件
+                // 这样无论点击多少次卡片，都是干净的同步调用，永远不会失效
+                if (!string.IsNullOrEmpty(selectedImageId))
+                {
+                    OnSwitchToChatRequested?.Invoke(selectedImageId);
+                }
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Error($"[UI] 打开预览窗体失败: {ex.Message}", ex);
+                MessageBox.Show($"打开预览窗体失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                this.Cursor = Cursors.Default;
+            }
+        }
+
+        // 【有修改】 主要是为了能够把图片资源释放
+        private void ClearImageCards()
+        {
+            foreach (PictureBox pb in MiddlePanel.Controls.OfType<PictureBox>().ToList())
+            {
+                // ✅ 【关键】解除事件订阅，彻底切断委托链，允许 GC 回收
+                pb.Click -= ImageCard_Click;
+                pb.Image?.Dispose();
+                pb.Image = null;
+
+                MiddlePanel.Controls.Remove(pb);
+                pb.Dispose();
+            }
+        }
 
 
         /// <summary>
@@ -280,19 +356,33 @@ namespace MxdJsonExporter
         /// <param name="keyword">关键词</param>
         private async Task LoadGalleryData(string category = null, string keyword = null)
         {
+            FileLogger.Info(
+                $"Before Load: {MiddlePanel.Controls.Count}"
+            );
+            // ✅ 防止重复点击导致的并发加载
+            if (_isLoading) return;
+            _isLoading = true;
+
             FileLogger.Info($"[UI] LoadGalleryData 开始执行, category={category}, page={_currentPage}");
             // 先显示加载状态（避免并发下载期间界面空白假死）
-            SafeInvoke(() =>
-            {
-                MiddlePanel.Controls.Clear();
-                var loadingLbl = new Label
-                {
-                    Text = "正在加载图库...",
-                    Dock = DockStyle.Fill,
-                    TextAlign = ContentAlignment.MiddleCenter
-                };
-                MiddlePanel.Controls.Add(loadingLbl);
-            });
+            //SafeInvoke(() =>
+            //{
+            //    MiddlePanel.SuspendLayout();
+            //    try
+            //    {
+            //        ClearImageCards();
+            //        MiddlePanel.Controls.Add(new Label
+            //        {
+            //            Text = "正在加载图库...",
+            //            Dock = DockStyle.Fill,
+            //            TextAlign = ContentAlignment.MiddleCenter
+            //        });
+            //    }
+            //    finally
+            //    {
+            //        MiddlePanel.ResumeLayout(true);
+            //    }
+            //});
             try
             {
                 // 1. 获取分页数据
@@ -302,12 +392,12 @@ namespace MxdJsonExporter
                     category: category,
                     keyword: keyword
                 );
-                total_page = styleGallery.TotalPages;
+                total_page = styleGallery?.TotalPages ?? 0;
                 if (styleGallery != null && styleGallery.Success && styleGallery.Items != null && styleGallery.Items.Count > 0)
                 {
                     
 
-                    // 3. ✅ 并发下载缩略图（限制最大并发数为6）
+                    // 3. ✅ 并发下载缩略图（限制最大并发数为6）这里GDI+操作移至线程池
                     var semaphore = new SemaphoreSlim(6);
                     var downloadTasks = styleGallery.Items.Select(async item =>
                     {
@@ -315,13 +405,23 @@ namespace MxdJsonExporter
                         try
                         {
                             byte[] bytes = await _mapDesigner.DownloadImageBytesAsync(item.ThumbnailUrl);
-                            return new ImageDownloadResult { Item = item, Bytes = bytes };
+                            Bitmap bmp = null;
+
+                            if (bytes != null && bytes.Length > 0)
+                            {
+                                using (var ms = new MemoryStream(bytes))
+                                using (var temp = new Bitmap(ms))
+                                {
+                                    // ✅ 在后台线程完成深拷贝，UI 线程只负责赋值
+                                    bmp = new Bitmap(temp);
+                                }
+                            }
+                            return new ImageDownloadResult { Item = item, IndependentBitmap = bmp };
                         }
                         catch (Exception ex)
                         {
                             FileLogger.Error($"[UI] 下载缩略图失败: {item.ThumbnailUrl}", ex);
-                            // 单张失败不影响整体，返回空字节
-                            return new ImageDownloadResult { Item = item, Bytes = null };
+                            return new ImageDownloadResult { Item = item, IndependentBitmap = null };
                         }
                         finally
                         {
@@ -334,25 +434,53 @@ namespace MxdJsonExporter
                     // 4. ✅ 回到 UI 线程批量构建控件
                     SafeInvoke(() =>
                     {
-                        MiddlePanel.Controls.Clear();      // 移除 loading label
-                        MiddlePanel.SuspendLayout();       // ⚡ 挂起布局，消除逐个添加导致的闪烁
-
-                        int imgWidth = (MiddlePanel.Width / 2) - 20;
-
-                        foreach (var result in results)
+                        // ⚡ 关键：挂起布局，确保清理和添加是一个原子操作
+                        MiddlePanel.SuspendLayout();
+                        try
                         {
-                            MiddlePanel.Controls.Add(CreateImageCard(result)); // 一行搞定
-                        }
+                            ClearImageCards(); // 此时不会触发重排，Loading Label 也被一并清除
 
-                        MiddlePanel.ResumeLayout(true);        // ⚡ 恢复布局，一次性重绘
+                            bool hasValidImages = results.Any(r => r.IndependentBitmap != null);
+
+                            if (hasValidImages)
+                            {
+                                int imgWidth = GetCardWidth();
+                                foreach (var result in results)
+                                {
+                                    MiddlePanel.Controls.Add(CreateImageCard(result, imgWidth));
+                                }
+                            }
+                            else
+                            {
+                                MiddlePanel.Controls.Add(new Label
+                                {
+                                    Text = "暂无图片数据",
+                                    Dock = DockStyle.Fill,
+                                    TextAlign = ContentAlignment.MiddleCenter
+                                });
+                            }
+                        }
+                        finally
+                        {
+                            MiddlePanel.ResumeLayout(true); // ⚡ 恢复布局，一次性重绘
+                        }
                     });
+                    // ✅ 兜底：如果 SafeInvoke 未执行（页面已销毁），释放后台生成的 Bitmap
+                    if (IsDisposed || !IsHandleCreated)
+                    {
+                        foreach (var r in results)
+                            r.IndependentBitmap?.Dispose();
+                    }
+                    FileLogger.Info(
+                        $"After Load: {MiddlePanel.Controls.Count}"
+                    );
                 }
                 else
                 {
                     // 无数据或请求失败时的提示
                     SafeInvoke(() =>
                     {
-                        MiddlePanel.Controls.Clear();
+                        ClearImageCards();
                         MiddlePanel.Controls.Add(new Label
                         {
                             Text = "暂无图片数据",
@@ -361,6 +489,7 @@ namespace MxdJsonExporter
                         });
                     });
                 }
+
             }
             catch (Exception ex)
             {
@@ -370,6 +499,10 @@ namespace MxdJsonExporter
                     MessageBox.Show($"加载出错: {ex.Message}", "错误",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 });
+            }
+            finally
+            {
+                _isLoading = false; // 确保无论成功失败都解锁
             }
         }
 

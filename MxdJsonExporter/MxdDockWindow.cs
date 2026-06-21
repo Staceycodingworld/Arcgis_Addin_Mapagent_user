@@ -190,13 +190,17 @@ namespace MxdJsonExporter
             _isStyleTransferMode = true;
             _currentImageId = imageId; // ✅ 保存 image_id
 
-            // ✅ 1. 改变输入框的情况
-
-            if (txtUserInput != null) // 假设你的输入框叫 txtInput
+            // 2. 更新 UI (防御性编程)
+            SafeInvoke(() =>
             {
-                txtUserInput.Text = "应用当前图片的风格迁移...";
-                txtUserInput.Focus();
-            }
+                if (txtUserInput != null)
+                {
+                    txtUserInput.Text = $"[风格迁移指令] 已选图片: {imageId}";
+                    txtUserInput.Focus();
+                }
+                // 这里可以触发自动发送，或者仅仅等待用户点击发送按钮
+                // 如果要自动发送，调用 PerformSendMessageAsync()
+            });
         }       
 
         private void ConsoleLog(string msg)
@@ -207,44 +211,91 @@ namespace MxdJsonExporter
         // 这个部分是动态添加数据形成bubble效果
         private Panel CreateChatBubble(string text, bool isUser)
         {
-            // ✅ 动态计算最大宽度：面板可用宽度 - 左右Padding - 左右Margin - 安全余量
+             // ✅ 动态计算最大宽度：面板可用宽度 - 左右Padding - 左右Margin - 安全余量
             int maxBubbleWidth = flowLayoutPanel1.ClientSize.Width
                                  - flowLayoutPanel1.Padding.Horizontal
-                                 - 20; // 20为Panel.Margin.Horizontal + 安全余量
+                                 - 10; // 20为Panel.Margin.Horizontal + 安全余量
 
-            // 防止窗口过窄时出现负数或极小值
-            if (maxBubbleWidth < 100) maxBubbleWidth = 100;
 
             // 1️⃣ 创建 Label
             Label lbl = new Label();
             lbl.Text = text;
             lbl.AutoSize = true;
             lbl.MaximumSize = new Size(maxBubbleWidth, 0); // ✅ 动态宽度，杜绝溢出
+            
             lbl.Padding = new Padding(10);
+            lbl.Margin = new Padding(3);
             lbl.BackColor = isUser ? Color.LightGray : Color.LightGreen;
             lbl.ForeColor = isUser ? Color.Black : Color.Black;
             lbl.Font = new Font("Segoe UI", 10F);
             lbl.TextAlign = ContentAlignment.MiddleLeft;
-
-            // 2️⃣ 创建 Panel 包裹 Label
-            Panel panel = new Panel();
+            //lbl.Dock = isUser ? DockStyle.Right : DockStyle.Left;                      
+            
+            //// 2️⃣ 创建 Panel 包裹 Label
+            //Panel panel = new Panel();
+            //panel.AutoSize = true;
+            //panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            //panel.Padding = new Padding(3);
+            //panel.Margin = new Padding(3, 0, 3, 0);
+            //panel.Controls.Add(lbl);
+            // 2️⃣ 改用 TableLayoutPanel 包裹 Label + LinkLabel
+            TableLayoutPanel panel = new TableLayoutPanel();
             panel.AutoSize = true;
             panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            panel.Padding = new Padding(5);
-            panel.Margin = new Padding(5);
-            panel.Controls.Add(lbl);
+            panel.Padding = new Padding(3);
+            panel.Margin = new Padding(3, 0, 3, 0);
+            panel.ColumnCount = 1;
+            panel.RowCount = 2;
+            // 第一行：气泡 Label（高度随内容）
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            // 第二行：回滚 LinkLabel（高度随内容）
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
+            panel.Controls.Add(lbl, 0, 0);          // 第1行
+            // AI助手端才需要这个
+            if (!isUser)
+            {
+                // 创建一个用于回滚的linklabel
+                LinkLabel linkRollback = new LinkLabel();
+                linkRollback.Text = "重置";   // round 需要作为参数传入方法
+                linkRollback.AutoSize = true;
+                linkRollback.Font = new Font("Segoe UI", 10F);
+                linkRollback.LinkColor = Color.Blue;
+                linkRollback.ActiveLinkColor = Color.DarkBlue;
+                linkRollback.LinkBehavior = LinkBehavior.HoverUnderline;
+                linkRollback.Margin = new Padding(0);
+                linkRollback.Padding = new Padding(10, 0, 10, 2);
+                linkRollback.TextAlign = ContentAlignment.MiddleRight;
+                linkRollback.Dock = DockStyle.Right;   // 靠右显示
+                panel.Controls.Add(linkRollback, 0, 1); // 第2行
+                // 在上面的 label 等都设置完后再绑定 Click
+                linkRollback.Click += (s, e) =>
+                {
+                    // 执行时实时从 panel.Tag 读取，不要求在绑定时就存在
+                    int targetRound = (int)((LinkLabel)s).Parent.Tag;
+                    RollbackToRound(targetRound);
+                };
+            }
+                      
             // ✅ 关键：让Panel占满整行宽度，这样内部Label才能正确换行
             panel.Width = maxBubbleWidth + 10;
-            panel.Controls.Add(lbl);
+            //panel.Controls.Add(lbl);
 
             // ✅ 通过Dock实现左右对齐（FlowLayoutPanel中Dock会占据当前行的剩余空间）
-            panel.Dock = isUser ? DockStyle.Right : DockStyle.Left;
-
+            //panel.Dock = isUser ? DockStyle.Right : DockStyle.Left;
+            panel.Anchor = isUser ? AnchorStyles.Right : AnchorStyles.Left;
+            FileLogger.Info($"Text: '{text}', LabelHeight: {lbl.Height}, PanelHeight: {panel.Height}");
             return panel;
         }
-       
-        
+
+        // 回滚到上次的stylejson
+        private void RollbackToRound(int round)
+        {
+            string workspaceDir = _stateManager.getWorkspaceDir();
+            string snapStyleJsonPath = System.IO.Path.Combine(workspaceDir, $"{round}.json");
+            _mapDesigner.ApplyAiResultToMap(snapStyleJsonPath);
+        }
+
         private void UpdateSendButtonState()
         {
             // SessionId 没准备好 => 禁用
@@ -256,6 +307,61 @@ namespace MxdJsonExporter
             btnSend.Enabled = sessionReady && styleReady;
         }
 
+        // 清理 flowLayoutPanel 中的所有内容
+        public void ClearChatPanel()
+        {
+            while (flowLayoutPanel1.Controls.Count > 0)
+            {
+                var ctrl = flowLayoutPanel1.Controls[0];
+                flowLayoutPanel1.Controls.RemoveAt(0);
+                DisposeControlAndChildren(ctrl);
+            }
+        }
+
+        private void DisposeControlAndChildren(Control ctrl)
+        {
+            // 先递归处理子控件
+            while (ctrl.Controls.Count > 0)
+            {
+                var child = ctrl.Controls[0];
+                ctrl.Controls.RemoveAt(0);
+                DisposeControlAndChildren(child);
+            }
+
+            // 释放 Font（这是你泄漏的主要来源）
+            if (ctrl.Font != null && !ctrl.Font.IsSystemFont)
+            {
+                ctrl.Font.Dispose();
+            }
+
+            // 如果是 PictureBox，释放 Image
+            if (ctrl is PictureBox pb)
+            {
+                pb.Image?.Dispose();
+            }
+
+            ctrl.Dispose();
+        }
+
+        // 提取 ArcMap 等待逻辑为独立方法
+        private void WaitForArcMapIdle()
+        {
+            FileLogger.Info("[等待] 等待 ArcMap 渲染稳定...");
+            for (int i = 0; i < 30; i++)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(100);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                Application.DoEvents();
+                Application.DoEvents();
+                sw.Stop();
+                if (sw.ElapsedMilliseconds < 2)
+                {
+                    FileLogger.Info($"[等待] 渲染稳定，耗时 {i * 100 + 100}ms");
+                    break;
+                }
+            }
+        }
 
         // 注意Manager必须是类级别的字段，绝不能放在
         private async void btnSend_Click(object sender, EventArgs e)
@@ -316,7 +422,6 @@ namespace MxdJsonExporter
                 flowLayoutPanel1.ScrollControlIntoView(aiBubble);
                 // 承接bubble中要放的信息
                 string aiReply;
-                // 【打补丁】这里是全流程串起来的
                 // 所有关于状态管理的都放在statemanager
                 // 所有button click之后的逻辑都放在这里
                 if (_isStyleTransferMode && !string.IsNullOrEmpty(_currentImageId))
@@ -324,10 +429,17 @@ namespace MxdJsonExporter
                     if (!_stateManager.HasStartedChat)
                     {
                         // 用户第一次发送消息，AI正式开始对话
-                        aiReply = await _mapDesigner.StartStyleTransfer(_currentImageId);
+                        aiReply = _mapDesigner.StartStyleTransfer(_currentImageId);
 
                         // 标记对话已开始
                         _stateManager.MarkChatStarted();
+                        // ═══════════════════════════════════════════════════════════
+                        // ✅ 等待 ArcMap 渲染稳定：ShowDialog 导致消息积压，
+                        //    ArcMap 在后台进行渐进式重渲染。必须等它完成再修改 COM，
+                        //    否则会中断渲染循环导致 endless drawing + TOC 空白。
+                        // ═══════════════════════════════════════════════════════════
+                        WaitForArcMapIdle();
+                        
                         // 每次执行完要给这两个重新置空，只有在其它页面点击触发了才会再传入值
                         _isStyleTransferMode = false;
                         _currentImageId = null;
@@ -336,7 +448,9 @@ namespace MxdJsonExporter
                     else
                     {
                         // 已经开始过风格迁移，现在是继续迁移
-                        aiReply = await _mapDesigner.ContinueStyleTransfer(_currentImageId);
+                        aiReply = _mapDesigner.ContinueStyleTransfer(_currentImageId);
+                        // ArcMap 渲染等待
+                        WaitForArcMapIdle();
                         _isStyleTransferMode = false;
                         _currentImageId = null;
                     }
@@ -357,7 +471,22 @@ namespace MxdJsonExporter
                         aiReply = await _mapDesigner.RefineMapStyleAsync(userMessage);
                     }
                 }
+                // 对话快照                
+                int round = _stateManager.CurrentRound;
+                if(round <= 20)
+                {
+                    _stateManager.SaveSnapshotAsync(round, _stateManager.CurrentStyleJson);
+                    _stateManager.CurrentRound++;
+                    if (aiBubble != null)
+                        aiBubble.Tag = round;
+                }
+                else
+                {
+                    ClearChatPanel();
+                    _stateManager.CurrentRound = 1;
+                    // 【待添加】如果这里清空panel则不需要执行后面的，或者也可以不用因为后面的判断后会跳过
 
+                }
 
                 // AI气泡
                 // 确保在UI线程上执行，增加防御性编程
@@ -375,7 +504,15 @@ namespace MxdJsonExporter
                     flowLayoutPanel1.ScrollControlIntoView(aiBubble);
                 });
                 // 4️⃣ 滚动到最新消息
-                flowLayoutPanel1.ScrollControlIntoView(aiBubble);
+                // 等待布局完成后再微调滚动位置，留出底部间距
+                //flowLayoutPanel1.ScrollControlIntoView(aiBubble);
+                // 强制布局完成，让 AutoSize Panel 的高度生效
+                flowLayoutPanel1.PerformLayout();
+                Application.DoEvents();
+                // 直接滚动到内容区域最底部，确保最后一条气泡完整可见
+                int bottomPos = flowLayoutPanel1.DisplayRectangle.Height - flowLayoutPanel1.ClientSize.Height;
+                if (bottomPos > 0)
+                    flowLayoutPanel1.AutoScrollPosition = new System.Drawing.Point(0, bottomPos);
 
             }
             catch (Exception ex)
@@ -389,7 +526,16 @@ namespace MxdJsonExporter
             }
             finally
             {
-                btnSend.Enabled = true;               
+                //【有修改】
+                if (!IsDisposed &&
+                    btnSend != null &&
+                    !btnSend.IsDisposed)
+                {
+                    SafeInvoke(() =>
+                    {
+                        btnSend.Enabled = true;
+                    });
+                }
             }
 
         }

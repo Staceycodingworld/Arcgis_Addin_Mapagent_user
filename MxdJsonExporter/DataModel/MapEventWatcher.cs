@@ -35,6 +35,7 @@ namespace MxdJsonExporter
         // 新增一个标志位，用于记录是否有新文档正在打开
         private bool _isNewDocOpening = false;
 
+
         public MapEventWatcher(IMxDocument mxDoc, MapStateManager stateManager)
         {
             _stateManager = stateManager;
@@ -122,6 +123,7 @@ namespace MxdJsonExporter
 
                 if (runAgain)
                     await RefreshNowAsync(delayMs: 200);
+                
             }
         }
 
@@ -222,7 +224,7 @@ namespace MxdJsonExporter
             if (_activeViewEvents != null)
             {
                 _activeViewEvents.ItemAdded -= OnMapChanged;
-                _activeViewEvents.ItemDeleted -= OnMapChanged;              
+                _activeViewEvents.ItemDeleted -= OnMapChanged;
             }
 
             //_documentEvents = null;

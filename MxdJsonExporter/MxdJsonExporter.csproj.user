@@ -2,10 +2,10 @@
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'">
     <StartAction>Program</StartAction>
-    <StartProgram>D:\Arcgis\Desktop10.8\bin\ArcMap.exe</StartProgram>
+    <StartProgram>E:\Arcgis10.8\Desktop10.8\bin\ArcMap.exe</StartProgram>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|AnyCPU'">
     <StartAction>Program</StartAction>
-    <StartProgram>D:\Arcgis\Desktop10.8\bin\ArcMap.exe</StartProgram>
+    <StartProgram>E:\Arcgis10.8\Desktop10.8\bin\ArcMap.exe</StartProgram>
   </PropertyGroup>
 </Project>

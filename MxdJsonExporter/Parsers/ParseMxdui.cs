@@ -49,11 +49,7 @@ namespace MxdJsonExporter
             Console.Write(msg);
         }
         public static object ParseMxdToStructure(IMxDocument mxDoc)
-        {
-            //IMxDocument mxDoc = null;
-
-            //// 优先 Hook 注入的 Application
-            //try { mxDoc = ArcApp?.Document as IMxDocument; } catch { }
+        {          
 
             // 兜底 ArcMap.Document
             if (mxDoc == null)
@@ -97,6 +93,24 @@ namespace MxdJsonExporter
 
                 Console.WriteLine($"已解析图层 {i}: {layer.Name} ({ParseLayerInfo.GetLayerType(layer)})\n");
             }
+            // ★ 硬编码完整的底图图层（等价于一个有面符号的 feature layer）
+            // 这里可以用一个全局的状态变量通过设置来判断是否需要加底图
+            mxdStructure.Layers.Add(new
+            {
+                name = "basemap",
+                type = "FeatureLayer",
+                visible = true,
+                children = new List<object>(),
+                feature_count = 0,
+                geometry_type = "polygon",
+                renderer = new
+                {
+                    types = "Simple",
+                    fill_color = "RGB(255,255,255)",     // 默认白色，AI 可以改
+                    fill_outline_color = "Unknown",
+                    fill_outline_width = 0.0
+                }
+            });
 
             return mxdStructure;
         }        

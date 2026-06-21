@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using ESRI.ArcGIS.ArcMapUI;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace MxdJsonExporter
 {
@@ -18,7 +19,7 @@ namespace MxdJsonExporter
         private StyleTransfer styleTransferPage;
         private IMxDocument _mxDoc;
         //private ImageLibraryPage imagePage = new ImageLibraryPage();
-        //private SettingPage settingPage = new SettingPage();
+        private SettingPage settingPage;
         private UserControl currentPage = new UserControl();
         // 加载两个全局管理事件和状态；之后的状态要向下传递到这里，由他们管理起来
         private MapStateManager _stateManager;
@@ -57,14 +58,7 @@ namespace MxdJsonExporter
             // 通过hook传递应用上下文，
             this.Hook = hook;
             _mxDoc = ArcMap.Application.Document as IMxDocument;            
-            //// ✅ 核心：将 Hook 传递给设计器拖入的子控件          
-            //if (mxdDockWindow1 != null)
-            //{
-            //    mxdDockWindow1.Hook = hook;
-            //}
-
-            // TODO: 其他依赖 Hook 的 Tab 初始化逻辑放这里
-            // InitializeTabs();
+            
         }
 
         private async void MainTabControl_Load(object sender, EventArgs e)
@@ -78,11 +72,15 @@ namespace MxdJsonExporter
                     aiPage = new MxdDockWindow(_runtime, _mapDesigner);
 
                 ShowPage(aiPage);
-                MessageBox.Show(
+                FileLogger.Info(
                   $"Panel1 controls: {splitContainer1.Panel1.Controls.Count}\n" +
                   $"Top control: {(splitContainer1.Panel1.Controls.Count > 0 ? splitContainer1.Panel1.Controls[0].GetType().FullName : "none")}\n" +
                   $"aiPage size: {aiPage.Width}x{aiPage.Height}"
                 );
+                var proc = System.Diagnostics.Process.GetCurrentProcess();
+                FileLogger.Info($"[GDI] 初始句柄数: {proc.HandleCount}");
+                
+
             }
             catch (Exception ex)
             {
@@ -90,18 +88,53 @@ namespace MxdJsonExporter
             }
         }
 
+        private void LogGdiCount(string label)
+        {
+            var proc = System.Diagnostics.Process.GetCurrentProcess();
+            FileLogger.Info($"[GDI] {label}: {proc.HandleCount}");
+        }
+
         private void ShowPage(UserControl page)
         {
-            if (currentPage == page)
+            // ✅ 防御性检查：防止异步初始化未完成时被调用
+            if (page == null || splitContainer1?.Panel1 == null)
+            {
+                FileLogger.Warn($"[ShowPage] 忽略无效调用: page={page?.GetType().Name ?? "NULL"}");
                 return;
+            }
 
-            splitContainer1.Panel1.Controls.Clear();
-            // 页面自适应容器的思想
-            page.Dock = DockStyle.Fill;
-            splitContainer1.Panel1.Controls.Add(page);
+            if (currentPage == page) return;
+
+            var oldPage = currentPage;
             currentPage = page;
 
+            this.BeginInvoke(new Action(() =>
+            {
+                // ✅ 二次检查：BeginInvoke 延迟执行期间控件可能已释放
+                if (page.IsDisposed || !IsHandleCreated) return;
+
+                try
+                {
+                    splitContainer1.Panel1.SuspendLayout();
+                    if (oldPage != null && splitContainer1.Panel1.Controls.Contains(oldPage))
+                        splitContainer1.Panel1.Controls.Remove(oldPage);
+
+                    page.Dock = DockStyle.Fill;
+                    if (!splitContainer1.Panel1.Controls.Contains(page))
+                        splitContainer1.Panel1.Controls.Add(page);
+
+                    page.Visible = true;
+                    splitContainer1.Panel1.ResumeLayout(true);
+
+                    LogGdiCount("ShowPage 完成");
+                }
+                catch (ObjectDisposedException ex)
+                {
+                    FileLogger.Error("[ShowPage] 控件已释放", ex);
+                }
+            }));
         }
+
         // 初始化Runtime
 
         private async Task InitializeRuntimeAsync()
@@ -134,30 +167,52 @@ namespace MxdJsonExporter
             _mapDesigner = new MapDesignManager(_runtime, _mapClient);
             // 所有对象就绪后，反向注入清理能力
             _watcher.ClearSessionAction = () => _mapDesigner.ResetDesignSessionAsync();
+            
             // ✅ 3. 将 Manager 和 Runtime 都传给 UI
             // UI 通过 Manager 执行业务，通过 Runtime 读取当前状态（如 SessionId）
-            if (aiPage == null)
-                aiPage = new MxdDockWindow(_runtime, _mapDesigner);
-            // 在这里先实例化一下风格迁移页只是还没加载。
-            styleTransferPage = new StyleTransfer(_runtime, _mapDesigner);
+            // ✅ 一次性把所有页面挂载到 Panel1，而不只是当前页
+            splitContainer1.Panel1.Controls.Clear();
 
-            ShowPage(aiPage);
+            aiPage = new MxdDockWindow(_runtime, _mapDesigner);
+            aiPage.Dock = DockStyle.Fill;
+
+            styleTransferPage = new StyleTransfer(_runtime, _mapDesigner);
+            styleTransferPage.Dock = DockStyle.Fill;
+
+            settingPage = new SettingPage(_runtime);
+            settingPage.Dock = DockStyle.Fill;
+
+            // 全部加上，但只显示 aiPage
+            splitContainer1.Panel1.Controls.Add(aiPage);
+            splitContainer1.Panel1.Controls.Add(styleTransferPage);
+            splitContainer1.Panel1.Controls.Add(settingPage);
+
+            aiPage.Visible = true;
+            styleTransferPage.Visible = false;
+            settingPage.Visible = false;
+
+            currentPage = aiPage;
 
             // 为这个风格迁移页定义事件
-            styleTransferPage.OnSwitchToChatRequested += (imageId) =>
-            {
-                // 执行切换
-                ShowPage(aiPage);
-                // 2. 切换后，通知 aiPage 更新自身状态，并将 imageId 传递进去
-                aiPage?.ActivateStyleTransferMode(imageId);
-            };
+            SetupStyleTransferEvents();
 
             // 【调试用】
             FileLogger.Info("_mxDoc is " + (_mxDoc == null ? "NULL" : "OK"));
 
             FileLogger.Info("FocusMap is " + (_mxDoc?.FocusMap == null ? "NULL" : "OK"));
         }
-
+        /// <summary>
+        /// 为 StyleTransfer 页面订阅 OnSwitchToChatRequested 事件
+        /// 每次新创建 StyleTransfer 实例时都必须调用，否则事件失效
+        /// </summary>
+        private void SetupStyleTransferEvents()
+        {
+            styleTransferPage.OnSwitchToChatRequested += (imageId) =>
+            {
+                ShowPage(aiPage);
+                aiPage?.ActivateStyleTransferMode(imageId);
+            };
+        }
         private void mxdDockWindow1_Load(object sender, EventArgs e)
         {
 
@@ -178,29 +233,24 @@ namespace MxdJsonExporter
         {
 
         }
-        
+
 
         // ai页
         private void button1_Click(object sender, EventArgs e)
         {
-            // ✅ 防御性检查：确保 runtime 和 aiPage 都已就绪
             if (_runtime == null || string.IsNullOrEmpty(_runtime.StateManager?.CurrentSessionId))
             {
                 MessageBox.Show("系统正在初始化，请稍后再试...");
                 return;
             }
 
-            if (aiPage == null)
-                aiPage = new MxdDockWindow(_runtime, _mapDesigner);
-
             ShowPage(aiPage);
-
         }
+
         // 风格迁移页
         private void button3_Click(object sender, EventArgs e)
         {
-            if (styleTransferPage == null)
-                styleTransferPage = new StyleTransfer(_runtime, _mapDesigner);
+            if (_runtime == null) return;
 
             ShowPage(styleTransferPage);
 
@@ -208,7 +258,35 @@ namespace MxdJsonExporter
         // 设置页
         private void button4_Click(object sender, EventArgs e)
         {
+            if (_runtime == null || string.IsNullOrEmpty(_runtime.StateManager?.CurrentSessionId))
+            {
+                MessageBox.Show("系统正在初始化，请稍后再试...");
+                return;
+            }
 
+            ShowPage(settingPage);
+        }
+
+        private async void newchat_btn_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                if (_stateManager == null || !_stateManager.HasStartedChat)
+                    return;
+
+                _stateManager.StartNewSession();
+
+                if (_mapDesigner != null)
+                    await _mapDesigner.ResetDesignSessionAsync();
+
+                LogGdiCount("ClearChatPanel 前");
+                aiPage?.ClearChatPanel();
+                LogGdiCount("ClearChatPanel 后");
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Error("[newchat_btn_Click] 异常", ex);
+            }
         }
     }
 }

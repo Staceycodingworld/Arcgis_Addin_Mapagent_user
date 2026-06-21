@@ -153,7 +153,7 @@ namespace MxdJsonExporter
         /// 开启新对话
         /// POST /api/v1/chat/start
         /// </summary>
-        public async Task<AiAgentResponse> StartChatAsync(ChatStartRequest request)
+        public AiAgentResponse StartChatAsync(ChatStartRequest request)
         {
             try
             {
@@ -162,10 +162,10 @@ namespace MxdJsonExporter
                 var json = JsonConvert.SerializeObject(request);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync(url, content);
-                var result = await response.Content.ReadAsStringAsync();
+                var response = _httpClient.PostAsync(url, content).GetAwaiter().GetResult();
+                var result = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
 
-                FileLogger.Info("[C#] StartChat Response: " + result);
+                //FileLogger.Info("[C#] StartChat Response: " + result);
                 // ✅ 关键修改：直接反序列化成对象
                 var obj = JsonConvert.DeserializeObject<AiAgentResponse>(result);
 
@@ -185,7 +185,7 @@ namespace MxdJsonExporter
         /// 继续多轮对话
         /// POST /api/v1/chat/continue
         /// </summary>
-        public async Task<AiAgentResponse> ContinueChatAsync(ChatContinueRequest request)
+        public AiAgentResponse ContinueChatAsync(ChatContinueRequest request)
         {
             try
             {
@@ -194,10 +194,10 @@ namespace MxdJsonExporter
                 var json = JsonConvert.SerializeObject(request);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync(url, content);
-                var result = await response.Content.ReadAsStringAsync();
+                var response =_httpClient.PostAsync(url, content).GetAwaiter().GetResult();
+                var result = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
 
-                FileLogger.Info("[C#] ContinueChat Response: " + result);
+                //FileLogger.Info("[C#] ContinueChat Response: " + result);
                 // ✅ 关键修改：直接反序列化成对象
                 var obj = JsonConvert.DeserializeObject<AiAgentResponse>(result);
                 return obj;
@@ -215,7 +215,7 @@ namespace MxdJsonExporter
         /// 清空指定对话
         /// DELETE /api/v1/chat/clear
         /// </summary>
-        public async Task<AiAgentResponse> ClearChatAsync(string sessionId)
+        public AiAgentResponse ClearChatAsync(string sessionId)
         {
             try
             {
@@ -233,9 +233,9 @@ namespace MxdJsonExporter
 
                 var url = $"{_deleteUrl}/clear_session?session_id={sessionId}";
 
-                var response = await _httpClient.DeleteAsync(url);
+                var response = _httpClient.DeleteAsync(url).GetAwaiter().GetResult(); ;
 
-                var result = await response.Content.ReadAsStringAsync();
+                var result = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
 
                 Console.WriteLine($"[C# Client] 清理响应: {result}");
 
@@ -331,7 +331,7 @@ namespace MxdJsonExporter
                 var response = await _httpClient.PostAsync(url, content);
                 var result = await response.Content.ReadAsStringAsync();
 
-                FileLogger.Info("[C#] StyleTransfer Response: " + result);
+                //FileLogger.Info("[C#] StyleTransfer Response: " + result);
                 // ✅ 关键修改：直接反序列化成对象
                 var obj = JsonConvert.DeserializeObject<AiAgentResponse>(result);
 
@@ -345,6 +345,32 @@ namespace MxdJsonExporter
                 throw;
             }
         }
+        // ==========================================
+        // ★ 同步版本：StyleTransferStart (不改 UI 线程)
+        // ==========================================
+        //public AiAgentResponse StyleTransferStartSync(StyleTransferRequest request)
+        //{
+        //    try
+        //    {
+        //        var url = $"{_styleTransfer}/start";
+
+        //        var json = JsonConvert.SerializeObject(request);
+        //        var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+        //        // 用 .GetAwaiter().GetResult() 代替 await
+        //        var response = _httpClient.PostAsync(url, content).GetAwaiter().GetResult();
+        //        var result = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+
+        //        FileLogger.Info("[C#] StyleTransfer Response: " + result);
+        //        var obj = JsonConvert.DeserializeObject<AiAgentResponse>(result);
+        //        return obj;
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        FileLogger.Info($"HTTP异常: {ex}");
+        //        throw;
+        //    }
+        //}
 
         public async Task<AiAgentResponse> StyleTransferContinue(StyleTransferContiRequest request)
         {
@@ -358,7 +384,7 @@ namespace MxdJsonExporter
                 var response = await _httpClient.PostAsync(url, content);
                 var result = await response.Content.ReadAsStringAsync();
 
-                FileLogger.Info("[C#] StyleTransfer Response: " + result);
+                //FileLogger.Info("[C#] StyleTransfer Response: " + result);
                 // ✅ 关键修改：直接反序列化成对象
                 var obj = JsonConvert.DeserializeObject<AiAgentResponse>(result);
 
@@ -372,5 +398,27 @@ namespace MxdJsonExporter
                 throw;
             }
         }
+        //public AiAgentResponse StyleTransferContinueSync(StyleTransferContiRequest request)
+        //{
+        //    try
+        //    {
+        //        var url = $"{_styleTransfer}/continue";
+
+        //        var json = JsonConvert.SerializeObject(request);
+        //        var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+        //        var response = _httpClient.PostAsync(url, content).GetAwaiter().GetResult();
+        //        var result = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+
+        //        FileLogger.Info("[C#] StyleTransfer Response: " + result);
+        //        var obj = JsonConvert.DeserializeObject<AiAgentResponse>(result);
+        //        return obj;
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        FileLogger.Info($"HTTP异常: {ex}");
+        //        throw;
+        //    }
+        //}
     }
 }

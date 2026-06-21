@@ -28,11 +28,52 @@ namespace MxdJsonExporter
         public bool IsDataReady => !string.IsNullOrEmpty(_standardCartoPath) && File.Exists(_standardCartoPath);
         public string CurrentRawMxdPath => _rawMxdPath;
         public string CurrentSessionId{get; private set;}
-        private readonly string _workspaceDir;        
+        public string CurrentStyleJson { get; private set; }
+
+        private readonly string _workspaceDir;
+        // 用于全局控制是否要加入背景层
+        public bool Hasbackground { get; private set; } = false;
+        // 用于记录对话相关的信息
+        public int CurrentRound;
+        public string SnapshotsDir;
 
         public MapStateManager(string workspaceDir)
         {
             _workspaceDir = workspaceDir;
+        }
+
+        // 用于获取每次对话的最新生成的json，方便开启新对话使用
+        public void SetCurrentStyleJson(string stylejson)
+        {
+            CurrentStyleJson = stylejson;
+        }
+
+        // 每次对话完成后调用，保存相关的信息
+        public void SaveSnapshotAsync(int round, string styleJson)
+        {
+            FileLogger.Info("workspace=" + _workspaceDir);
+            if (!Directory.Exists(_workspaceDir)) Directory.CreateDirectory(_workspaceDir);
+            //【待删除】 这是调试用的
+            FileLogger.Info("exists=" + Directory.Exists(_workspaceDir));
+            string snapStyleJsonPath = Path.Combine(_workspaceDir, $"{round}.json");
+            // 保存样式快照
+            File.WriteAllText(snapStyleJsonPath, CurrentStyleJson);
+        }
+
+        // 读取对应轮次的JSON反序列化
+        public void LoadSnapshotAsync(int round)
+        {
+
+        }
+
+        // 用来给控制是否设置背景层的变量设置状态
+        public void BackgroundAdded()
+        {
+            Hasbackground = true; 
+        }
+        public void BackgroundRemoved()
+        {
+            Hasbackground = false;
         }
 
         // 为每次会话生成全球唯一id
@@ -44,6 +85,7 @@ namespace MxdJsonExporter
         // 用来标识和AI的对话是否开始
         public void MarkChatStarted()
         {
+            CurrentRound = 1;
             HasStartedChat = true;
         }
 
@@ -55,6 +97,12 @@ namespace MxdJsonExporter
             HasStartedChat = false;
             FileLogger.Info($"新会话开始，ID: {CurrentSessionId}");
         } 
+
+        // 一个专门用于获取工作区间的函数
+        public string getWorkspaceDir()
+        {
+            return _workspaceDir;
+        }
        
         // 把调用转换器的部分也放在状态管理里面
         public async Task PrepareMapDataAsync(string rawMxdJsonString)
@@ -63,7 +111,7 @@ namespace MxdJsonExporter
             FileLogger.Info("PrepareMapDataAsync workspace=" + _workspaceDir);
             if (!Directory.Exists(_workspaceDir)) Directory.CreateDirectory(_workspaceDir);
             //【待删除】 这是调试用的
-            MessageBox.Show("exists=" + Directory.Exists(_workspaceDir));
+            FileLogger.Info("exists=" + Directory.Exists(_workspaceDir));
             // 规范化文件命名；这两个文件主要就维护如果mxd或者mxd图层发生变化后的状态，以便于在变化后触发了新对话后使用
             // 这个rawMxdPath是存储解析出的包含layer.josn
             _rawMxdPath = Path.Combine(_workspaceDir, "1_raw_mxd.json");
@@ -84,6 +132,11 @@ namespace MxdJsonExporter
                 // ==========================================
                 Console.WriteLine("[流程] 2. 正在清洗格式 (调用 Adapter)...");
                 bool adapterSuccess = await Task.Run(() => RunPythonAdapter(_rawMxdPath, _standardCartoPath));
+                string cartoJson = File.ReadAllText(
+                    _standardCartoPath,
+                    Encoding.UTF8
+                );
+                SetCurrentStyleJson(cartoJson);
                 if (!adapterSuccess) return;
             }
             catch (Exception ex)

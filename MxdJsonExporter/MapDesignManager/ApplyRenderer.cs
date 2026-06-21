@@ -51,7 +51,7 @@ namespace MxdJsonExporter
         /// <summary>
         /// 工具方法：HEX 转 RGB
         /// </summary>
-        private static IRgbColor ParseColor(string colorStr)
+        public static IRgbColor ParseColor(string colorStr)
         {
             IRgbColor rgbColor = new RgbColorClass();
             if (string.IsNullOrEmpty(colorStr)) return rgbColor;
@@ -158,6 +158,21 @@ namespace MxdJsonExporter
                 ISymbol symbol = BuildPointSymbol(visualConfig);
                 if (symbol != null)
                 {
+                    //if (geoLayer.Renderer is ISimpleRenderer existingRenderer)
+                    //{
+                    //    FileLogger.Info($"[Renderer] 替换符号: 旧Symbol Type={existingRenderer.Symbol?.GetType().Name}, 新Symbol Type={symbol?.GetType().Name}");
+                    //    // ✅ 重用同一个 Renderer COM 对象，只换符号
+                    //    existingRenderer.Symbol = symbol;
+                    //}
+                    //else
+                    //{
+                    //    // 首次才创建
+                    //    ISimpleRenderer simpleRenderer = new SimpleRendererClass();
+                    //    simpleRenderer.Symbol = symbol;
+                    //    geoLayer.Renderer = (IFeatureRenderer)simpleRenderer;
+                    //}
+                    // 每次都重建renderer
+                    // 每次都创建新的 COM 对象（避免 Symbology 属性页缓存冲突）
                     ISimpleRenderer simpleRenderer = new SimpleRendererClass();
                     simpleRenderer.Symbol = symbol;
                     geoLayer.Renderer = (IFeatureRenderer)simpleRenderer;
@@ -197,7 +212,7 @@ namespace MxdJsonExporter
                             //2、将这个第一个值添加到Renderer中，挂载真实的Symbol
                             uvRenderer.AddValue(primaryValue, primaryValue, symbol);
                             // 3、遍历这个存储值的数组中的其他值，把他们和第一个值组合在一起
-                            for(int i = 1; i < valueArray.Count; i++)
+                            for (int i = 1; i < valueArray.Count; i++)
                             {
                                 string otherValue = valueArray[i].ToString();
                                 // 在AO中实现Group效果
@@ -296,7 +311,8 @@ namespace MxdJsonExporter
             if (subLayers != null && subLayers.Count > 0)
             {
                 IMultiLayerLineSymbol multiLineSymbol = new MultiLayerLineSymbolClass();
-
+                // BuildLineSymbol 中，发现 sub_layers 时
+                FileLogger.Info($"[MultiLine] 创建复合线符号，sub_layer数={subLayers.Count}");
                 // 【重要】顺序要反序添加
                 for (int i = subLayers.Count - 1; i >= 0; i--)
                 {
@@ -328,6 +344,20 @@ namespace MxdJsonExporter
                 ISymbol symbol = BuildLineSymbol(visualConfig);
                 if (symbol != null)
                 {
+                    //if (geoLayer.Renderer is ISimpleRenderer existingRenderer)
+                    //{
+                    //    FileLogger.Info($"[Renderer] 替换符号: 旧Symbol Type={existingRenderer.Symbol?.GetType().Name}, 新Symbol Type={symbol?.GetType().Name}");
+                    //    // ✅ 重用同一个 Renderer COM 对象，只换符号
+                    //    existingRenderer.Symbol = symbol;
+                    //}
+                    //else
+                    //{
+                    //    // 首次才创建
+                    //    ISimpleRenderer simpleRenderer = new SimpleRendererClass();
+                    //    simpleRenderer.Symbol = symbol;
+                    //    geoLayer.Renderer = (IFeatureRenderer)simpleRenderer;
+                    //}
+                    // 每次都创建新的 COM 对象（避免 Symbology 属性页缓存冲突）
                     ISimpleRenderer simpleRenderer = new SimpleRendererClass();
                     simpleRenderer.Symbol = symbol;
                     geoLayer.Renderer = (IFeatureRenderer)simpleRenderer;
@@ -350,7 +380,7 @@ namespace MxdJsonExporter
                     foreach (var stop in stops)
                     {
                         JArray valueArray = stop["value"] as JArray;
-                        if (valueArray == null || valueArray.Count == 0) continue;                        
+                        if (valueArray == null || valueArray.Count == 0) continue;
 
                         // 构建线符号 (包含单一线和复合线的处理)
                         ISymbol symbol = BuildLineSymbol(stop);
@@ -377,8 +407,9 @@ namespace MxdJsonExporter
                 }
 
                 // 处理默认符号 (default)
+
                 JToken defaultToken = visualConfig["default"];
-                if (defaultToken != null)
+                if (defaultToken != null && defaultToken.Type != JTokenType.Null)
                 {
                     ISymbol defaultSymbol = BuildLineSymbol(defaultToken);
                     if (defaultSymbol != null)
@@ -451,6 +482,20 @@ namespace MxdJsonExporter
                 ISymbol symbol = BuildPolygonSymbol(visualConfig);
                 if (symbol != null)
                 {
+                    //if (geoLayer.Renderer is ISimpleRenderer existingRenderer)
+                    //{
+                    //    // ✅ 重用同一个 Renderer COM 对象，只换符号
+                    //    FileLogger.Info($"[Renderer] 替换符号: 旧Symbol Type={existingRenderer.Symbol?.GetType().Name}, 新Symbol Type={symbol?.GetType().Name}");
+                    //    existingRenderer.Symbol = symbol;
+                    //}
+                    //else
+                    //{
+                    //    // 首次才创建
+                    //    ISimpleRenderer simpleRenderer = new SimpleRendererClass();
+                    //    simpleRenderer.Symbol = symbol;
+                    //    geoLayer.Renderer = (IFeatureRenderer)simpleRenderer;
+                    //}
+                    // 每次都创建新的 COM 对象（避免 Symbology 属性页缓存冲突）
                     ISimpleRenderer simpleRenderer = new SimpleRendererClass();
                     simpleRenderer.Symbol = symbol;
                     geoLayer.Renderer = (IFeatureRenderer)simpleRenderer;
@@ -618,7 +663,7 @@ namespace MxdJsonExporter
                 string textField = visualConfig["text_field"]?.ToString();
                 if (string.IsNullOrEmpty(textField))
                 {
-                    
+
                     textField = defaultDisplayField; // 智能兜底策略
                 }
                 labelEngine.Expression = $"[{textField}]";
@@ -719,8 +764,8 @@ namespace MxdJsonExporter
                 ApplySymbolFromVisualConfig(defaultSymbol, visual);
 
                 // Simple 注记没有子图层，可见性由图层本身 + visual.visible 共同决定
-                bool symbolVisible = ParseVisibleString(visual["visible"]?.ToString());
-                featureLayer.Visible = layerVisible && symbolVisible;
+                //bool symbolVisible = ParseVisibleString(visual["visible"]?.ToString());
+                //featureLayer.Visible = layerVisible && symbolVisible;
 
                 FileLogger.Info($"[ApplyAnnoStyle] ✔️ Simple 注记已应用, Visible={featureLayer.Visible}");
             }
@@ -783,6 +828,7 @@ namespace MxdJsonExporter
                         }
                     }
                     FileLogger.Info($"[ApplyAnnoStyle] ✔️ Categorical: {className}");
+                    FileLogger.Info($"[Anno] QueryItem i={i}, placed==null={placed == null}, unplaced==null={unplaced == null}");
                 }
             }
             else
@@ -849,17 +895,24 @@ namespace MxdJsonExporter
                     textMask.MaskSize = (double)haloWidth.Value;
 
                     // 5. 创建光晕的填充符号（决定光晕的颜色）
-                    ISimpleFillSymbol haloFill = new SimpleFillSymbolClass();
+                    // ✅ 关键改动：重用已有的 MaskSymbol 对象
+                    ISimpleFillSymbol haloFill = textMask.MaskSymbol as ISimpleFillSymbol;
+                    if (haloFill == null)
+                    {
+                        // 首次：需要创建
+                        haloFill = new SimpleFillSymbolClass();
+                        textMask.MaskSymbol = haloFill;
+                    }
+                    // 后续：只修改颜色，不替换指针
                     haloFill.Color = haloColor;
                     haloFill.Style = esriSimpleFillStyle.esriSFSSolid;
-
-                    // 细节：通常需要把填充的边框去掉，否则光晕边缘会有杂色
-                    ISimpleLineSymbol nullLine = new SimpleLineSymbolClass();
-                    nullLine.Style = esriSimpleLineStyle.esriSLSNull;
-                    haloFill.Outline = nullLine;
-
-                    // 6. 将填充符号赋给 MaskSymbol
-                    textMask.MaskSymbol = haloFill;
+                    // 注意 Outline 也可以一次创建后续只改颜色
+                    if (haloFill.Outline == null)
+                    {
+                        var nullLine = new SimpleLineSymbolClass();
+                        nullLine.Style = esriSimpleLineStyle.esriSLSNull;
+                        haloFill.Outline = nullLine;
+                    }
                 }
             }
         }
@@ -892,6 +945,8 @@ namespace MxdJsonExporter
                     ApplyPolygonStyle(visualConfig, targetLayer, rendererType);
                     break;
                 case "annotation":
+                    // 临时跳过：用于诊断 endless drawing 问题
+                    FileLogger.Info($"[诊断] >>>> 跳过 ApplyAnnotationStyle，图层: {targetLayer?.Name}");
                     ApplyAnnotationStyle(visualConfig, targetLayer, rendererType);
                     break;
             }
