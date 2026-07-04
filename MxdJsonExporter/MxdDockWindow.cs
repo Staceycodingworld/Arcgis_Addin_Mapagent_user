@@ -762,7 +762,6 @@ namespace MxdJsonExporter
                             LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
                             ? "https://api.deepseek.com/v1"
                             : _stateManager._llmUrl,
-                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
                             ApiKey = _stateManager._apiKey,
                             ImageId = imgId,
                             CartoStyleJsonStr = _runtime.StateManager.CurrentStyleJson,
@@ -786,7 +785,6 @@ namespace MxdJsonExporter
                             LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
                             ? "https://api.deepseek.com/v1"
                             : _stateManager._llmUrl,
-                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
                             ApiKey = _stateManager._apiKey,
                             ImageId = imgId
                         };
@@ -893,7 +891,6 @@ namespace MxdJsonExporter
                             LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
                             ? "https://api.deepseek.com/v1"
                             : _stateManager._llmUrl,
-                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
                             ApiKey = _stateManager._apiKey,
                             UserPrompt = userMessage,
                             CartoStyleJsonStr = currentStyleJson,
@@ -913,7 +910,6 @@ namespace MxdJsonExporter
                             LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
                             ? "https://api.deepseek.com/v1"
                             : _stateManager._llmUrl,
-                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
                             ApiKey = _stateManager._apiKey,
                             UserPrompt = userMessage
                         };
@@ -1025,7 +1021,6 @@ namespace MxdJsonExporter
                             LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
                             ? "https://api.deepseek.com/v1"
                             : _stateManager._llmUrl,
-                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
                             ApiKey = _stateManager._apiKey,
                             StyleImage = _stateManager.UploadImage,              // base64 字符串
                             CartoStyleJsonStr = currentStyleJson,
@@ -1052,7 +1047,6 @@ namespace MxdJsonExporter
                             LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
                             ? "https://api.deepseek.com/v1"
                             : _stateManager._llmUrl,
-                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
                             ApiKey = _stateManager._apiKey,
                             StyleImage = _stateManager.UploadImage             // base64 字符串
                         };
