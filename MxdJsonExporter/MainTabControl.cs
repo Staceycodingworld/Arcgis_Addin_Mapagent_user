@@ -69,9 +69,13 @@ namespace MxdJsonExporter
                 if (_runtime == null)
                     await InitializeRuntimeAsync();
                 else if (aiPage == null)
-                    aiPage = new MxdDockWindow(_runtime, _mapDesigner);
+                    aiPage = new MxdDockWindow(_runtime, _mapDesigner, _mapClient);
 
                 ShowPage(aiPage);
+                button1.BackColor = SystemColors.ScrollBar;   // 当前按钮变深灰
+                button3.BackColor = SystemColors.Control;  // 其他按钮恢复
+                button4.BackColor = SystemColors.Control;
+
                 FileLogger.Info(
                   $"Panel1 controls: {splitContainer1.Panel1.Controls.Count}\n" +
                   $"Top control: {(splitContainer1.Panel1.Controls.Count > 0 ? splitContainer1.Panel1.Controls[0].GetType().FullName : "none")}\n" +
@@ -152,16 +156,19 @@ namespace MxdJsonExporter
                 _stateManager,
                 tempDir,
                 _watcher);           
-            //// 将事件监听器注册到runtime
-            //_runtime.EventWatcher = _watcher;
+       
             // 注册对于Arcmap事件的监听；
             _watcher.Bind(_mxDoc.FocusMap);
             _mapClient = new MapDesignerClient();
             // ✅ 主动做一次首次解析（不要等 OpenDocument）这里会创建会话id
-            await _watcher.RefreshNowAsync(0);
+            //// 这里加一个加载等待
+            //// 先等 MXD 就绪
+            //await WaitForMxdReadyAsync(10);
+            //await _watcher.RefreshNowAsync(0);
             FileLogger.Info(
                 "SessionId = " + _runtime.StateManager.CurrentSessionId
             );
+            FileLogger.Info("currentMxdJson=" + _runtime.StateManager.CurrentStyleJson);
             // ✅ 2. 在 Runtime 完全就绪后，创建无状态业务服务
             // MapDesignManager 接收 Runtime 作为唯一的环境依赖
             _mapDesigner = new MapDesignManager(_runtime, _mapClient);
@@ -173,7 +180,7 @@ namespace MxdJsonExporter
             // ✅ 一次性把所有页面挂载到 Panel1，而不只是当前页
             splitContainer1.Panel1.Controls.Clear();
 
-            aiPage = new MxdDockWindow(_runtime, _mapDesigner);
+            aiPage = new MxdDockWindow(_runtime, _mapDesigner, _mapClient);
             aiPage.Dock = DockStyle.Fill;
 
             styleTransferPage = new StyleTransfer(_runtime, _mapDesigner);
@@ -196,11 +203,28 @@ namespace MxdJsonExporter
             // 为这个风格迁移页定义事件
             SetupStyleTransferEvents();
 
+            //// ====== 第二阶段：UI 就绪后，再安全地解析 MXD ======
+            //try
+            //{
+            //    FileLogger.Info("[Init] 阶段2开始: 解析当前 MXD...");
+            //    await _watcher.RefreshNowAsync(0);
+
+            //    FileLogger.Info($"[Init] SessionId = {_runtime.StateManager.CurrentSessionId}");
+            //    FileLogger.Info($"[Init] currentMxdJson length = {_runtime.StateManager.CurrentStyleJson?.Length ?? 0}");
+            //}
+            //catch (Exception ex)
+            //{
+            //    FileLogger.Error($"[Init] MXD 解析失败(非致命): {ex.Message}\n{ex.StackTrace}");
+            //    // UI 已经展示，可以在界面上提示用户"地图数据加载失败，请手动刷新"
+            //}
+
             // 【调试用】
             FileLogger.Info("_mxDoc is " + (_mxDoc == null ? "NULL" : "OK"));
 
             FileLogger.Info("FocusMap is " + (_mxDoc?.FocusMap == null ? "NULL" : "OK"));
         }
+              
+
         /// <summary>
         /// 为 StyleTransfer 页面订阅 OnSwitchToChatRequested 事件
         /// 每次新创建 StyleTransfer 实例时都必须调用，否则事件失效
@@ -210,6 +234,10 @@ namespace MxdJsonExporter
             styleTransferPage.OnSwitchToChatRequested += (imageId) =>
             {
                 ShowPage(aiPage);
+                button1.BackColor = SystemColors.ScrollBar;   // 当前按钮变深灰
+                button3.BackColor = SystemColors.Control;  // 其他按钮恢复
+                button4.BackColor = SystemColors.Control;
+
                 aiPage?.ActivateStyleTransferMode(imageId);
             };
         }
@@ -245,6 +273,9 @@ namespace MxdJsonExporter
             }
 
             ShowPage(aiPage);
+            button1.BackColor = SystemColors.ScrollBar;   // 当前按钮变深灰
+            button3.BackColor = SystemColors.Control;  // 其他按钮恢复
+            button4.BackColor = SystemColors.Control;
         }
 
         // 风格迁移页
@@ -253,6 +284,9 @@ namespace MxdJsonExporter
             if (_runtime == null) return;
 
             ShowPage(styleTransferPage);
+            button3.BackColor = SystemColors.ScrollBar;
+            button1.BackColor = SystemColors.Control;
+            button4.BackColor = SystemColors.Control;
 
         }
         // 设置页
@@ -265,6 +299,10 @@ namespace MxdJsonExporter
             }
 
             ShowPage(settingPage);
+            button4.BackColor = SystemColors.ScrollBar;
+            button1.BackColor = SystemColors.Control;
+            button3.BackColor = SystemColors.Control;
+
         }
 
         private async void newchat_btn_Click(object sender, EventArgs e)
@@ -274,10 +312,12 @@ namespace MxdJsonExporter
                 if (_stateManager == null || !_stateManager.HasStartedChat)
                     return;
 
-                _stateManager.StartNewSession();
-
+                // ✅ 1. 先清空【旧】会话的服务端上下文
                 if (_mapDesigner != null)
-                    await _mapDesigner.ResetDesignSessionAsync();
+                    await _mapDesigner.ResetDesignSessionAsync(); // ⚠️ 注意这里必须加 await
+
+                // ✅ 2. 再创建【新】会话
+                _stateManager.StartNewSession();
 
                 LogGdiCount("ClearChatPanel 前");
                 aiPage?.ClearChatPanel();

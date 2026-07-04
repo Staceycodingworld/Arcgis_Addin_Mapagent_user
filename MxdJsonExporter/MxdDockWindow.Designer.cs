@@ -111,13 +111,13 @@
             this.photoButton.Dock = System.Windows.Forms.DockStyle.Left;
             this.photoButton.Font = new System.Drawing.Font("宋体", 15F);
             this.photoButton.Image = global::MxdJsonExporter.Properties.Resources.images_mini;
-            this.photoButton.ImageAlign = System.Drawing.ContentAlignment.MiddleLeft;
             this.photoButton.Location = new System.Drawing.Point(0, 9);
             this.photoButton.Margin = new System.Windows.Forms.Padding(0, 9, 0, 4);
             this.photoButton.Name = "photoButton";
             this.photoButton.Size = new System.Drawing.Size(35, 42);
             this.photoButton.TabIndex = 6;
             this.photoButton.UseVisualStyleBackColor = false;
+            this.photoButton.Click += new System.EventHandler(this.photoButton_Click);
             // 
             // MxdDockWindow
             // 

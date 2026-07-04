@@ -17,6 +17,97 @@ namespace MxdJsonExporter
         {
             Console.Write(msg);
         }
+
+        // 递归解包符号
+        /// <summary>
+        /// 从任意符号（含多层嵌套）推断几何类型
+        /// </summary>
+        private static string InferGeometryFromSymbol(ISymbol symbol)
+        {
+            if (symbol == null) return "unknown";
+
+            // 直接匹配基础符号类型
+            if (symbol is IMarkerSymbol) return "point";
+            if (symbol is ILineSymbol) return "polyline";
+            if (symbol is IFillSymbol) return "polygon";
+
+
+            // 解包 MultiLayerLineSymbol → 内部包含多个 ILineSymbol
+            if (symbol is IMultiLayerLineSymbol mlLine)
+            {
+                for (int i = 0; i < mlLine.LayerCount; i++)
+                {
+                    // ✅ 显式转换为 ISymbol
+                    ISymbol innerSymbol = (ISymbol)mlLine.get_Layer(i);
+                    string inner = InferGeometryFromSymbol(innerSymbol);
+                    if (inner != "unknown") return inner;
+                }
+            }
+
+            // 解包 MultiLayerMarkerSymbol
+            if (symbol is IMultiLayerMarkerSymbol mlMarker)
+            {
+                for (int i = 0; i < mlMarker.LayerCount; i++)
+                {
+                    // ✅ 显式转换为 ISymbol
+                    ISymbol innerSymbol = (ISymbol)mlMarker.get_Layer(i);
+                    string inner = InferGeometryFromSymbol(innerSymbol);
+                    if (inner != "unknown") return inner;
+                }
+            }
+
+            // 解包 MultiLayerFillSymbol（同样需要修改）
+            if (symbol is IMultiLayerFillSymbol mlFill)
+            {
+                for (int i = 0; i < mlFill.LayerCount; i++)
+                {
+                    // ✅ 显式转换为 ISymbol
+                    ISymbol innerSymbol = (ISymbol)mlFill.get_Layer(i);
+                    string inner = InferGeometryFromSymbol(innerSymbol);
+                    if (inner != "unknown") return inner;
+                }
+            }
+
+            return "unknown";
+        }
+
+        /// <summary>
+        /// 递归收集渲染器中所有符号（兼容 Simple/UniqueValue/ClassBreaks/Proportional）
+        /// </summary>
+        private static void CollectAllSymbols(IFeatureRenderer renderer, List<ISymbol> symbols)
+        {
+            if (renderer is ISimpleRenderer sr && sr.Symbol != null)
+                symbols.Add(sr.Symbol);
+
+            else if (renderer is IUniqueValueRenderer uvr)
+            {
+                for (int i = 0; i < uvr.ValueCount; i++)
+                {
+                    ISymbol s = uvr.get_Symbol(uvr.get_Value(i));
+                    if (s != null) symbols.Add(s);
+                }
+                if (uvr.DefaultSymbol != null) symbols.Add(uvr.DefaultSymbol);
+            }
+
+            else if (renderer is IClassBreaksRenderer cbr)
+            {
+                for (int i = 0; i < cbr.BreakCount; i++)
+                {
+                    ISymbol s = cbr.get_Symbol(i);
+                    if (s != null) symbols.Add(s);
+                }
+                
+            }
+
+            else if (renderer is ISymbolArray sa)
+            {
+                for (int i = 0; i < sa.SymbolCount; i++)
+                {
+                    ISymbol s = sa.get_Symbol(i);
+                    if (s != null) symbols.Add(s);
+                }
+            }
+        }
         // 辅助方法： 获取图层的信息
         public static DataModel.ExportLayerInfo ExtractLayerInfo(ILayer layer)
         {
@@ -94,13 +185,50 @@ namespace MxdJsonExporter
                 // 加个保护，有数据源读数量，没数据源给 0
                 layerinfo.FeatureCount = featureLayer.FeatureClass != null ? featureLayer.FeatureClass.FeatureCount(null) : 0;
 
-                // 如果数据源丢失，无法从数据源拿形状类型，给个 "Unknown"
-                string geometryType = "Unknown";
-                if (featureLayer.FeatureClass != null && featureLayer.FeatureClass.ShapeFieldName != "")
+                // 优先从 IFeatureLayer 获取几何类型（MXD缓存，不依赖数据源实时连接）
+                string geometryType = "unknown";
+
+                if (featureLayer != null)
                 {
-                    IGeometryDef geometryDef = featureLayer.FeatureClass.Fields.get_Field(featureLayer.FeatureClass.FindField(featureLayer.FeatureClass.ShapeFieldName)).GeometryDef;
-                    geometryType = GetSimplifiedGeometryType(geometryDef != null ? geometryDef.GeometryType.ToString() : "Unknown");
+                    // 【安全访问】先判断 FeatureClass 是否为 null
+                    if (featureLayer.FeatureClass != null)
+                    {
+                        esriGeometryType fcShapeType = featureLayer.FeatureClass.ShapeType;
+                        switch (fcShapeType)
+                        {
+                            case esriGeometryType.esriGeometryPoint: geometryType = "point"; break;
+                            case esriGeometryType.esriGeometryPolyline: geometryType = "polyline"; break;
+                            case esriGeometryType.esriGeometryPolygon: geometryType = "polygon"; break;
+                            case esriGeometryType.esriGeometryMultipoint: geometryType = "multipoint"; break;
+                            case esriGeometryType.esriGeometryMultiPatch: geometryType = "multipatch"; break;
+                            default: geometryType = "unknown"; break;
+                        }
+                    }
+
+                    // 【兜底】FeatureClass 为 null 时，从渲染器推断（MXD缓存，不依赖数据源）
+                    // 【兜底】FeatureClass 为 null 时，从渲染器推断
+                    if (geometryType == "unknown")
+                    {
+                        IGeoFeatureLayer geoFeatLayer = featureLayer as IGeoFeatureLayer;
+                        if (geoFeatLayer?.Renderer != null)
+                        {
+                            // 收集渲染器中的所有符号（包括 UniqueValue/ClassBreaks 的各分类符号）
+                            List<ISymbol> allSymbols = new List<ISymbol>();
+                            CollectAllSymbols(geoFeatLayer.Renderer, allSymbols);
+
+                            foreach (ISymbol sym in allSymbols)
+                            {
+                                string inferred = InferGeometryFromSymbol(sym);
+                                if (inferred != "unknown")
+                                {
+                                    geometryType = inferred;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
+
                 layerinfo.GeometryType = geometryType;
 
                 // 核心！只要它是 IGeoFeatureLayer，就有 Renderer 属性可以读！

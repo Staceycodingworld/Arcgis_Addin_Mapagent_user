@@ -21,7 +21,7 @@ namespace MxdJsonExporter
             public string FieldName { get; set; } = "TextString";
         }
 
-        // 【待修改】针对颜色层的调整--需识别:RGB以外的
+        // 【作为公用的方法】针对颜色层的调整--需识别:RGB以外的
         public static string GetColorString(IColor pColor)
         {
             // 1. 如果颜色为空，或者颜色被设置为透明(NullColor)
@@ -39,6 +39,7 @@ namespace MxdJsonExporter
             // 4. 拼接成你想要的字符串
             return $"RGB({sysColor.R},{sysColor.G},{sysColor.B})";
         }
+
         // 辅助方法： 多层符号信息提取
         public static List<DataModel.ExportSymbolInfo> ExtractMultiSymbolInfo(ISymbol symbol, string geometryType)
         {

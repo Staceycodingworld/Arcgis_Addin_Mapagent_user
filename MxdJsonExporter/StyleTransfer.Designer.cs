@@ -50,11 +50,11 @@
             this.MiddlePanel.AutoScroll = true;
             this.MiddlePanel.BackColor = System.Drawing.SystemColors.ButtonHighlight;
             this.MiddlePanel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.MiddlePanel.Location = new System.Drawing.Point(0, 170);
-            this.MiddlePanel.Margin = new System.Windows.Forms.Padding(2, 0, 2, 2);
+            this.MiddlePanel.Location = new System.Drawing.Point(0, 164);
+            this.MiddlePanel.Margin = new System.Windows.Forms.Padding(0);
             this.MiddlePanel.Name = "MiddlePanel";
-            this.MiddlePanel.Padding = new System.Windows.Forms.Padding(8);
-            this.MiddlePanel.Size = new System.Drawing.Size(469, 755);
+            this.MiddlePanel.Padding = new System.Windows.Forms.Padding(4);
+            this.MiddlePanel.Size = new System.Drawing.Size(469, 761);
             this.MiddlePanel.TabIndex = 0;
             this.MiddlePanel.Paint += new System.Windows.Forms.PaintEventHandler(this.MiddlePanel_Paint);
             // 
@@ -75,7 +75,7 @@
             this.NavPanel.SetColumnSpan(this.SearchBox, 4);
             this.SearchBox.Dock = System.Windows.Forms.DockStyle.Fill;
             this.SearchBox.Font = new System.Drawing.Font("宋体", 15F);
-            this.SearchBox.Location = new System.Drawing.Point(8, 48);
+            this.SearchBox.Location = new System.Drawing.Point(8, 47);
             this.SearchBox.Margin = new System.Windows.Forms.Padding(8, 6, 8, 4);
             this.SearchBox.Name = "SearchBox";
             this.SearchBox.Size = new System.Drawing.Size(453, 30);
@@ -107,14 +107,14 @@
             this.NavPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 25F));
             this.NavPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 25F));
             this.NavPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 25F));
-            this.NavPanel.Size = new System.Drawing.Size(469, 170);
+            this.NavPanel.Size = new System.Drawing.Size(469, 164);
             this.NavPanel.TabIndex = 2;
             // 
             // TotalColor
             // 
             this.TotalColor.AutoSize = true;
             this.TotalColor.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.TotalColor.Location = new System.Drawing.Point(22, 92);
+            this.TotalColor.Location = new System.Drawing.Point(22, 90);
             this.TotalColor.Margin = new System.Windows.Forms.Padding(22, 8, 2, 8);
             this.TotalColor.Name = "TotalColor";
             this.TotalColor.Size = new System.Drawing.Size(33, 15);
@@ -127,7 +127,7 @@
             // 
             this.WarmColor.AutoSize = true;
             this.WarmColor.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.WarmColor.Location = new System.Drawing.Point(139, 92);
+            this.WarmColor.Location = new System.Drawing.Point(139, 90);
             this.WarmColor.Margin = new System.Windows.Forms.Padding(22, 8, 2, 8);
             this.WarmColor.Name = "WarmColor";
             this.WarmColor.Size = new System.Drawing.Size(46, 15);
@@ -140,7 +140,7 @@
             // 
             this.ColdColor.AutoSize = true;
             this.ColdColor.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.ColdColor.Location = new System.Drawing.Point(256, 92);
+            this.ColdColor.Location = new System.Drawing.Point(256, 90);
             this.ColdColor.Margin = new System.Windows.Forms.Padding(22, 8, 2, 8);
             this.ColdColor.Name = "ColdColor";
             this.ColdColor.Size = new System.Drawing.Size(46, 15);
@@ -153,7 +153,7 @@
             // 
             this.MixedColor.AutoSize = true;
             this.MixedColor.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.MixedColor.Location = new System.Drawing.Point(373, 92);
+            this.MixedColor.Location = new System.Drawing.Point(373, 90);
             this.MixedColor.Margin = new System.Windows.Forms.Padding(22, 8, 2, 8);
             this.MixedColor.Name = "MixedColor";
             this.MixedColor.Size = new System.Drawing.Size(59, 15);
@@ -166,7 +166,7 @@
             // 
             this.MiddleColor.AutoSize = true;
             this.MiddleColor.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.MiddleColor.Location = new System.Drawing.Point(22, 134);
+            this.MiddleColor.Location = new System.Drawing.Point(22, 131);
             this.MiddleColor.Margin = new System.Windows.Forms.Padding(22, 8, 2, 8);
             this.MiddleColor.Name = "MiddleColor";
             this.MiddleColor.Size = new System.Drawing.Size(59, 15);
@@ -186,12 +186,12 @@
             this.tableLayoutPanel1.Controls.Add(this.NextPage, 2, 0);
             this.tableLayoutPanel1.Controls.Add(this.pageLabel, 1, 0);
             this.tableLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Bottom;
-            this.tableLayoutPanel1.Location = new System.Drawing.Point(0, 836);
+            this.tableLayoutPanel1.Location = new System.Drawing.Point(0, 851);
             this.tableLayoutPanel1.Margin = new System.Windows.Forms.Padding(2);
             this.tableLayoutPanel1.Name = "tableLayoutPanel1";
             this.tableLayoutPanel1.RowCount = 1;
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this.tableLayoutPanel1.Size = new System.Drawing.Size(469, 89);
+            this.tableLayoutPanel1.Size = new System.Drawing.Size(469, 74);
             this.tableLayoutPanel1.TabIndex = 0;
             // 
             // PreviousPage
@@ -199,7 +199,7 @@
             this.PreviousPage.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.PreviousPage.AutoSize = true;
             this.PreviousPage.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.PreviousPage.Location = new System.Drawing.Point(77, 45);
+            this.PreviousPage.Location = new System.Drawing.Point(77, 37);
             this.PreviousPage.Margin = new System.Windows.Forms.Padding(38, 24, 2, 8);
             this.PreviousPage.Name = "PreviousPage";
             this.PreviousPage.Size = new System.Drawing.Size(46, 15);
@@ -214,7 +214,7 @@
             this.NextPage.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.NextPage.AutoSize = true;
             this.NextPage.Font = new System.Drawing.Font("Segoe UI", 9F);
-            this.NextPage.Location = new System.Drawing.Point(346, 45);
+            this.NextPage.Location = new System.Drawing.Point(346, 37);
             this.NextPage.Margin = new System.Windows.Forms.Padding(4, 24, 38, 8);
             this.NextPage.Name = "NextPage";
             this.NextPage.Size = new System.Drawing.Size(46, 15);
@@ -228,7 +228,7 @@
             // 
             this.pageLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.pageLabel.AutoSize = true;
-            this.pageLabel.Location = new System.Drawing.Point(232, 46);
+            this.pageLabel.Location = new System.Drawing.Point(232, 39);
             this.pageLabel.Margin = new System.Windows.Forms.Padding(4, 24, 8, 8);
             this.pageLabel.Name = "pageLabel";
             this.pageLabel.Size = new System.Drawing.Size(0, 12);

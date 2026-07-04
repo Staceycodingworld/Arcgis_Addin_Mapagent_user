@@ -29,13 +29,20 @@ namespace MxdJsonExporter
         public string CurrentRawMxdPath => _rawMxdPath;
         public string CurrentSessionId{get; private set;}
         public string CurrentStyleJson { get; private set; }
-
+        // 本地图片风格迁移
+        public string UploadImage;
         private readonly string _workspaceDir;
         // 用于全局控制是否要加入背景层
         public bool Hasbackground { get; private set; } = false;
         // 用于记录对话相关的信息
         public int CurrentRound;
         public string SnapshotsDir;
+
+        // 在这里应该包含一些变量用于获取设置页的信息
+        public string _apiKey = "";
+        public string _llmodel = "";
+        public string _llmUrl = "";
+        public string _portUrl = "";
 
         public MapStateManager(string workspaceDir)
         {

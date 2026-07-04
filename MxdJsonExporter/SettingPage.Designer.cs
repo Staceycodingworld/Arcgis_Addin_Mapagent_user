@@ -34,11 +34,12 @@
             this.curllm_setting = new System.Windows.Forms.Label();
             this.api_setting = new System.Windows.Forms.Label();
             this.api_key = new System.Windows.Forms.Label();
-            this.llm_comboBox = new System.Windows.Forms.ComboBox();
-            this.api_comboBox = new System.Windows.Forms.ComboBox();
             this.textBox1 = new System.Windows.Forms.TextBox();
             this.background = new System.Windows.Forms.CheckBox();
             this.default_button = new System.Windows.Forms.Button();
+            this.llmModel_textBox = new System.Windows.Forms.TextBox();
+            this.llmUrl_textBox = new System.Windows.Forms.TextBox();
+            this.portSet_textBox = new System.Windows.Forms.TextBox();
             this.tableLayoutPanel1.SuspendLayout();
             this.SuspendLayout();
             // 
@@ -53,11 +54,12 @@
             this.tableLayoutPanel1.Controls.Add(this.curllm_setting, 0, 2);
             this.tableLayoutPanel1.Controls.Add(this.api_setting, 0, 3);
             this.tableLayoutPanel1.Controls.Add(this.api_key, 0, 4);
-            this.tableLayoutPanel1.Controls.Add(this.llm_comboBox, 1, 2);
-            this.tableLayoutPanel1.Controls.Add(this.api_comboBox, 1, 3);
             this.tableLayoutPanel1.Controls.Add(this.textBox1, 1, 4);
             this.tableLayoutPanel1.Controls.Add(this.background, 0, 5);
             this.tableLayoutPanel1.Controls.Add(this.default_button, 0, 6);
+            this.tableLayoutPanel1.Controls.Add(this.llmModel_textBox, 1, 2);
+            this.tableLayoutPanel1.Controls.Add(this.llmUrl_textBox, 1, 3);
+            this.tableLayoutPanel1.Controls.Add(this.portSet_textBox, 1, 1);
             this.tableLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tableLayoutPanel1.Location = new System.Drawing.Point(0, 0);
             this.tableLayoutPanel1.Name = "tableLayoutPanel1";
@@ -69,6 +71,7 @@
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 47F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 43F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 353F));
+            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 20F));
             this.tableLayoutPanel1.Size = new System.Drawing.Size(384, 626);
             this.tableLayoutPanel1.TabIndex = 0;
             // 
@@ -88,9 +91,9 @@
             this.llm_setting.Location = new System.Drawing.Point(10, 57);
             this.llm_setting.Margin = new System.Windows.Forms.Padding(10, 10, 3, 0);
             this.llm_setting.Name = "llm_setting";
-            this.llm_setting.Size = new System.Drawing.Size(77, 12);
+            this.llm_setting.Size = new System.Drawing.Size(53, 12);
             this.llm_setting.TabIndex = 1;
-            this.llm_setting.Text = "语言模型设置";
+            this.llm_setting.Text = "端口设置";
             // 
             // curllm_setting
             // 
@@ -122,30 +125,6 @@
             this.api_key.TabIndex = 4;
             this.api_key.Text = "API密钥";
             // 
-            // llm_comboBox
-            // 
-            this.llm_comboBox.FormattingEnabled = true;
-            this.llm_comboBox.Items.AddRange(new object[] {
-            "deepseek-v4-flash",
-            "deepseek-v4-pro"});
-            this.llm_comboBox.Location = new System.Drawing.Point(182, 104);
-            this.llm_comboBox.Margin = new System.Windows.Forms.Padding(10, 10, 3, 0);
-            this.llm_comboBox.Name = "llm_comboBox";
-            this.llm_comboBox.Size = new System.Drawing.Size(185, 20);
-            this.llm_comboBox.TabIndex = 5;
-            // 
-            // api_comboBox
-            // 
-            this.api_comboBox.FormattingEnabled = true;
-            this.api_comboBox.Items.AddRange(new object[] {
-            "https://api.deepseek.com/v1",
-            "https://dashscope.aliyuncs.com/compatible-mode/v1"});
-            this.api_comboBox.Location = new System.Drawing.Point(182, 150);
-            this.api_comboBox.Margin = new System.Windows.Forms.Padding(10, 10, 3, 0);
-            this.api_comboBox.Name = "api_comboBox";
-            this.api_comboBox.Size = new System.Drawing.Size(185, 20);
-            this.api_comboBox.TabIndex = 6;
-            // 
             // textBox1
             // 
             this.textBox1.Location = new System.Drawing.Point(182, 198);
@@ -153,6 +132,7 @@
             this.textBox1.Name = "textBox1";
             this.textBox1.Size = new System.Drawing.Size(185, 21);
             this.textBox1.TabIndex = 7;
+            this.textBox1.TextChanged += new System.EventHandler(this.textBox1_TextChanged);
             // 
             // background
             // 
@@ -178,6 +158,34 @@
             this.default_button.TabIndex = 9;
             this.default_button.Text = "重置默认";
             this.default_button.UseVisualStyleBackColor = true;
+            this.default_button.Click += new System.EventHandler(this.default_button_Click);
+            // 
+            // llmModel_textBox
+            // 
+            this.llmModel_textBox.Location = new System.Drawing.Point(182, 104);
+            this.llmModel_textBox.Margin = new System.Windows.Forms.Padding(10, 10, 3, 0);
+            this.llmModel_textBox.Name = "llmModel_textBox";
+            this.llmModel_textBox.Size = new System.Drawing.Size(185, 21);
+            this.llmModel_textBox.TabIndex = 10;
+            this.llmModel_textBox.TextChanged += new System.EventHandler(this.llmModel_textBox_TextChanged);
+            // 
+            // llmUrl_textBox
+            // 
+            this.llmUrl_textBox.Location = new System.Drawing.Point(182, 150);
+            this.llmUrl_textBox.Margin = new System.Windows.Forms.Padding(10, 10, 3, 0);
+            this.llmUrl_textBox.Name = "llmUrl_textBox";
+            this.llmUrl_textBox.Size = new System.Drawing.Size(185, 21);
+            this.llmUrl_textBox.TabIndex = 11;
+            this.llmUrl_textBox.TextChanged += new System.EventHandler(this.llmUrl_textBox_TextChanged);
+            // 
+            // portSet_textBox
+            // 
+            this.portSet_textBox.Location = new System.Drawing.Point(182, 57);
+            this.portSet_textBox.Margin = new System.Windows.Forms.Padding(10, 10, 3, 0);
+            this.portSet_textBox.Name = "portSet_textBox";
+            this.portSet_textBox.Size = new System.Drawing.Size(185, 21);
+            this.portSet_textBox.TabIndex = 12;
+            this.portSet_textBox.TextChanged += new System.EventHandler(this.portSet_textBox_TextChanged);
             // 
             // SettingPage
             // 
@@ -200,10 +208,11 @@
         private System.Windows.Forms.Label curllm_setting;
         private System.Windows.Forms.Label api_setting;
         private System.Windows.Forms.Label api_key;
-        private System.Windows.Forms.ComboBox llm_comboBox;
-        private System.Windows.Forms.ComboBox api_comboBox;
         private System.Windows.Forms.TextBox textBox1;
         private System.Windows.Forms.CheckBox background;
         private System.Windows.Forms.Button default_button;
+        private System.Windows.Forms.TextBox llmModel_textBox;
+        private System.Windows.Forms.TextBox llmUrl_textBox;
+        private System.Windows.Forms.TextBox portSet_textBox;
     }
 }

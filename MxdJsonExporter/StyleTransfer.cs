@@ -29,14 +29,8 @@ namespace MxdJsonExporter
         private string _currentCategory = null;
         private string _currentKeyword = null;
         private bool _isLoading = false; // 增加一个加载状态锁
+        private bool _initialLoaded = false;
 
-
-        // 新增：定义在 StyleTransfer 类内部的私有辅助类（替代 Tuple）
-        //private class ImageDownloadResult
-        //{
-        //    public StyleImageInfo Item { get; set; } // ⚠️ 请替换为你实际的数据模型类型名
-        //    public byte[] Bytes { get; set; }
-        //}
 
         private class ImageDownloadResult
         {
@@ -98,6 +92,8 @@ namespace MxdJsonExporter
                     }
 
                     MiddlePanel.ResumeLayout(true);
+                    // ✅ 关键：强制 FlowLayoutPanel 重新计算布局
+                    MiddlePanel.PerformLayout();
                 };
             }
 
@@ -173,6 +169,7 @@ namespace MxdJsonExporter
                 // 句柄未创建/线程已退出等，忽略或记录
             }
         }
+
         private void SafeBeginInvoke(Action action)
         {
             if (action == null) return;
@@ -191,14 +188,48 @@ namespace MxdJsonExporter
         private async void StyleTransfer_Load(object sender, EventArgs e)
         {
             FileLogger.Info("[UI] StyleTransfer_Load 已触发");
-            _currentPage = 1;
-            await LoadGalleryData(); // 不传参 = 加载第1页、全部分类
-            // 2. 数据加载完成后，立即调用此方法初始化 UI 状态
-            // ✅ 使用 SafeInvoke 确保在 UI 线程上更新 LinkLabel 状态，修复跨线程异常
-            SafeInvoke(UpdatePageLinkState);
+            //_currentPage = 1;
+            //await LoadGalleryData(); // 不传参 = 加载第1页、全部分类
+            //// 2. 数据加载完成后，立即调用此方法初始化 UI 状态
+            //// ✅ 使用 SafeInvoke 确保在 UI 线程上更新 LinkLabel 状态，修复跨线程异常
+            //SafeInvoke(UpdatePageLinkState);
         }
 
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
 
+            // ✅ Visible=true 且首次加载，等价于 Form.Shown
+            if (!_initialLoaded && Visible && ClientSize.Width > 0)
+            {
+                _initialLoaded = true;
+                FileLogger.Info($"[UI] VisibleChanged: ClientSize={ClientSize}");
+                _ = LoadFirstPageAsync();
+            }
+        }
+
+        private async Task LoadFirstPageAsync()
+        {
+            // ✅ 在真正使用尺寸前，再次读取最新值
+            // 防止 Shown 到实际执行之间仍有微小窗口期变化
+            int availableWidth = MiddlePanel.ClientSize.Width;
+            FileLogger.Info($"[UI] LoadStart: ClientSize={MiddlePanel.ClientSize}");
+
+            if (availableWidth <= 0)
+            {
+                FileLogger.Warn("[UI] ClientSize 仍为0，跳过加载");
+                return;
+            }
+
+            _currentPage = 1;
+            await LoadGalleryData(); // ✅ 传入实时读取的值
+
+            MiddlePanel.SuspendLayout();
+            MiddlePanel.PerformLayout();
+            MiddlePanel.ResumeLayout(true);
+
+            SafeInvoke(UpdatePageLinkState);
+        }
         /// <summary>
         /// 根据面板当前可用宽度计算单张卡片宽度（保证恰好两列）
         /// </summary>
@@ -206,11 +237,11 @@ namespace MxdJsonExporter
         {
             int available = MiddlePanel.ClientSize.Width
                           - MiddlePanel.Padding.Left
-                          - MiddlePanel.Padding.Right;
-
+                          - MiddlePanel.Padding.Right
+                          - SystemInformation.VerticalScrollBarWidth;
             // 扣除垂直滚动条宽度，防止滚动条出现时挤成三列或换行错乱
-            if (MiddlePanel.VerticalScroll.Visible)
-                available -= SystemInformation.VerticalScrollBarWidth;
+            //if (MiddlePanel.VerticalScroll.Visible)
+            //    available -= SystemInformation.VerticalScrollBarWidth;
 
             const int cardMargin = 10; // 与下方 Margin 保持一致
             return (available / 2) - cardMargin * 2;
@@ -226,7 +257,7 @@ namespace MxdJsonExporter
             var pb = new PictureBox
             {
                 Width = imgWidth,
-                Height = 150,
+                Height = 130,
                 SizeMode = PictureBoxSizeMode.Zoom,
                 Margin = new Padding(10),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -234,31 +265,7 @@ namespace MxdJsonExporter
                 Cursor = Cursors.Hand,
                 //Image = result.IndependentBitmap // ✅ 直接赋值，零耗时
             };
-
-            // ✅ 安全加载图片：使用 Bitmap 深拷贝，避免 MemoryStream 释放后图片失效
-            //if (result.Bytes != null && result.Bytes.Length > 0)
-            //{
-            //    byte[] imageBytes = result.Bytes;
-            //    try
-            //    {
-            //        using (var ms = new MemoryStream(result.Bytes))
-            //        {
-            //            // 从流中创建临时 Bitmap，此时它仍然依赖这个流
-            //            using (var tempBitmap = new Bitmap(ms))
-            //            {
-            //                // 【关键步骤】：创建一个新的 Bitmap 副本（深拷贝）
-            //                // 这会强制 GDI+ 将像素数据完全读入内存，
-            //                // 从而让新对象彻底脱离 MemoryStream 和 tempBitmap
-            //                pb.Image = new Bitmap(tempBitmap);
-            //            }
-            //            // tempBitmap 在这里被自动 Dispose，释放底层 GDI 句柄
-            //        }
-            //    }
-            //    catch (Exception ex)
-            //    {
-            //        FileLogger.Error($"[UI] 图片解码失败: {result.Item?.ThumbnailUrl}", ex);
-            //    }
-            //}
+            
             if(result.IndependentBitmap != null)
             {
                 pb.Image = result.IndependentBitmap;
@@ -356,6 +363,19 @@ namespace MxdJsonExporter
         /// <param name="keyword">关键词</param>
         private async Task LoadGalleryData(string category = null, string keyword = null)
         {
+            // ✅ 新增：检测查询条件是否变化，若变化则重置页码
+            bool isQueryChanged = !string.Equals(category, _currentCategory)
+                               || !string.Equals(keyword, _currentKeyword);
+
+            if (isQueryChanged)
+            {
+                _currentPage = 1;
+            }
+
+            // 更新当前记录的查询条件（供下次比较使用）
+            _currentCategory = category;
+            _currentKeyword = keyword;
+
             FileLogger.Info(
                 $"Before Load: {MiddlePanel.Controls.Count}"
             );
@@ -363,26 +383,7 @@ namespace MxdJsonExporter
             if (_isLoading) return;
             _isLoading = true;
 
-            FileLogger.Info($"[UI] LoadGalleryData 开始执行, category={category}, page={_currentPage}");
-            // 先显示加载状态（避免并发下载期间界面空白假死）
-            //SafeInvoke(() =>
-            //{
-            //    MiddlePanel.SuspendLayout();
-            //    try
-            //    {
-            //        ClearImageCards();
-            //        MiddlePanel.Controls.Add(new Label
-            //        {
-            //            Text = "正在加载图库...",
-            //            Dock = DockStyle.Fill,
-            //            TextAlign = ContentAlignment.MiddleCenter
-            //        });
-            //    }
-            //    finally
-            //    {
-            //        MiddlePanel.ResumeLayout(true);
-            //    }
-            //});
+            FileLogger.Info($"[UI] LoadGalleryData 开始执行, category={category}, page={_currentPage}");            
             try
             {
                 // 1. 获取分页数据
@@ -459,10 +460,12 @@ namespace MxdJsonExporter
                                     TextAlign = ContentAlignment.MiddleCenter
                                 });
                             }
+                            // ✅ 关键修复：数据加载完成后立即同步分页状态
+                            UpdatePageLinkState();
                         }
                         finally
                         {
-                            MiddlePanel.ResumeLayout(true); // ⚡ 恢复布局，一次性重绘
+                            MiddlePanel.ResumeLayout(true); // ⚡ 恢复布局，一次性重绘                           
                         }
                     });
                     // ✅ 兜底：如果 SafeInvoke 未执行（页面已销毁），释放后台生成的 Bitmap
@@ -554,10 +557,8 @@ namespace MxdJsonExporter
         private async void TotalColor_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
             // 在点击全部link的时候，就跳转回初始化第一页，同时这里要把category置空，否则点击下一页会进入有类别的下一页
-            _currentPage = 1;
             _currentCategory = null;
             _currentKeyword = null;
-            UpdatePageLinkState();        // ✅ currentpage变了，更新分页按钮状态
             await LoadGalleryData();
         }
 
@@ -568,7 +569,6 @@ namespace MxdJsonExporter
             _currentCategory = "暖色系";
             _currentKeyword = null;       // ✅ 清空搜索词
             SearchBox.Text = "";          // ✅ 清空搜索框UI
-            UpdatePageLinkState();        // ✅ 别忘了更新分页按钮状态
             await LoadGalleryData(category: _currentCategory);
         }
 
@@ -579,7 +579,6 @@ namespace MxdJsonExporter
             _currentCategory = "冷色系";
             _currentKeyword = null;       // ✅ 清空搜索词
             SearchBox.Text = "";          // ✅ 清空搜索框UI
-            UpdatePageLinkState();        // ✅ 别忘了更新分页按钮状态
             await LoadGalleryData(category: _currentCategory);
         }
 
@@ -590,7 +589,6 @@ namespace MxdJsonExporter
             _currentCategory = "混合色系";
             _currentKeyword = null;       // ✅ 清空搜索词
             SearchBox.Text = "";          // ✅ 清空搜索框UI
-            UpdatePageLinkState();        // ✅ 别忘了更新分页按钮状态
             await LoadGalleryData(category: _currentCategory);
         }
 
@@ -601,7 +599,6 @@ namespace MxdJsonExporter
             _currentCategory = "中性色系";
             _currentKeyword = null;       // ✅ 清空搜索词
             SearchBox.Text = "";          // ✅ 清空搜索框UI
-            UpdatePageLinkState();        // ✅ 别忘了更新分页按钮状态
             await LoadGalleryData(category: _currentCategory);
         }
 
@@ -615,12 +612,11 @@ namespace MxdJsonExporter
             if (e.KeyCode == Keys.Enter)
             {
                 e.SuppressKeyPress = true; // 阻止"叮"提示音
-                _currentPage = 1;
                 _currentKeyword = SearchBox.Text.Trim();
+                _currentPage = 1;
                 // ⚠️ 搜索时清空分类，避免 category + keyword 组合查不到数据
                 // 还是不组合查询了，可以保留 _currentCategory
                 _currentCategory = null;
-                UpdatePageLinkState();
                 await LoadGalleryData(_currentCategory, _currentKeyword);
             }
         }

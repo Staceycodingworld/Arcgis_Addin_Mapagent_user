@@ -30,7 +30,7 @@ namespace UnitTestMXDtoJSON
         public void TestMethod1()
         {
             // --- 1. 准备：拼接测试MXD的路径 ---
-            string mxdPath = @"D:\Arcgis\MXD\广州市地图102.mxd";
+            string mxdPath = @"E:\地图风格化智能设计工具测试数据\地图风格化智能设计工具测试数据\标准地图测试数据\广州市地图2025模板_test.mxd";
 
             // 确保测试文件存在
             Assert.IsTrue(File.Exists(mxdPath), $"测试MXD文件不存在: {mxdPath}");

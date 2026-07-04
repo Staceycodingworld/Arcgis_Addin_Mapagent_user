@@ -111,6 +111,11 @@ namespace MxdJsonExporter
                 // 3) 写入状态
                 await _stateManager.PrepareMapDataAsync(json);
             }
+            catch (Exception ex)
+            {
+                // ✅ 关键：之前这里没有 catch，异常被 finally 吞掉，后续代码全部跳过
+                FileLogger.Error($"[RefreshNow] ❌ 刷新失败: {ex.Message}\n{ex.StackTrace}");
+            }
             finally
             {
                 bool runAgain = false;
@@ -127,24 +132,59 @@ namespace MxdJsonExporter
             }
         }
 
+        private async Task<bool> WaitForDocumentReadyAsync(int maxWaitMs = 8000)
+        {
+            int waited = 0;
+            while (waited < maxWaitMs)
+            {
+                if (_mxDoc?.FocusMap != null && _mxDoc.FocusMap.LayerCount > 0)
+                {
+                    FileLogger.Info($"MXD 就绪，已等 {waited}ms");
+                    return true;
+                }
+                await Task.Delay(200);
+                waited += 200;
+            }
+            return false;
+        }
+
         // 这样改，加了delay是为了防止在contents_changed之后疯狂触发事件
         private async void OnOpenDocument()
         {
-            Console.WriteLine("MXD已打开");
-            // ✅ 标记新文档正在打开
-            _isNewDocOpening = true;
-            _isClosing = false; // 重置关闭状态锁
+            try
+            {
+                Console.WriteLine("MXD已打开");
+                // ✅ 标记新文档正在打开
+                _isNewDocOpening = true;
+                _isClosing = false; // 重置关闭状态锁
 
-            await Task.Delay(500);
+                //await Task.Delay(500);
+                // ✅ 等待 FocusMap 就绪（关键）
+                // 双击 MXD 打开时，OpenDocument 事件可能在 FocusMap 还没加载完就触发
+                bool ready = await WaitForDocumentReadyAsync(maxWaitMs: 8000);
+                if (!ready)
+                {
+                    FileLogger.Warn("[OnOpenDocument] 等待超时，跳过");
+                    _isNewDocOpening = false;
+                    return;
+                }
 
-            // 这是为了防止如果新打开了mxd之后还绑定在旧的上面
-            // ✅ 重新绑定新 FocusMap 的 ActiveViewEvents
-            try { Bind(_mxDoc.FocusMap); } catch { }
+                // 这是为了防止如果新打开了mxd之后还绑定在旧的上面
+                // ✅ 重新绑定新 FocusMap 的 ActiveViewEvents
+                try { Bind(_mxDoc.FocusMap); } catch { }
 
-            await RefreshNowAsync(0);
+                await RefreshNowAsync(0);
 
-            // ✅ 新文档加载完毕，重置标志位
-            _isNewDocOpening = false;
+                // ✅ 新文档加载完毕，重置标志位
+                _isNewDocOpening = false;
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Error("OnOpenDocument 异常", ex);
+                _isNewDocOpening = false;
+                _isClosing = false;
+            }
+            
         }
 
         private async void OnMapChanged(object item)
@@ -173,9 +213,39 @@ namespace MxdJsonExporter
                     _isClosing = false; // 重置状态锁
                     return;
                 }
-                // ✅ 同步阻塞等待，最多给 3 秒，防止卡死退出流程
-                var task = ClearSessionAction();
-                bool completed = task.Wait(TimeSpan.FromSeconds(3));
+                // ✅ 修复1：空值防御
+                if (ClearSessionAction == null)
+                {
+                    FileLogger.Warn("ClearSessionAction 未绑定，跳过关闭清理。");
+                }
+                else
+                {
+                    // ✅ 修复2：消除 .Wait() 死锁风险，改用真正的异步等待 + 超时控制
+                    try
+                    {
+                        var cleanTask = ClearSessionAction();
+                        if (cleanTask != null)
+                        {
+                            var timeoutTask = Task.Delay(TimeSpan.FromSeconds(3), cts.Token);
+                            var finished = await Task.WhenAny(cleanTask, timeoutTask);
+
+                            if (finished == timeoutTask)
+                                FileLogger.Warn("关闭清理超时(3s)，放弃等待。");
+                            else
+                                await cleanTask; // 传播可能的内部异常
+                        }
+                        else
+                        {
+                            FileLogger.Warn("ClearSessionAction 返回了 null Task，跳过。");
+                        }
+                    }
+                    catch (OperationCanceledException) { /* 正常取消 */ }
+                    catch (Exception ex)
+                    {
+                        // ✅ 修复3：清理阶段的异常绝不能向外抛出
+                        FileLogger.Error("关闭清理执行失败", ex);
+                    }
+                }
                 FileLogger.Info("MXD 已真正关闭，触发 DocumentClosed 事件");
                 DocumentClosed?.Invoke(this, EventArgs.Empty);
             }

@@ -185,10 +185,35 @@ namespace MxdJsonExporter
                 string fieldName = visualConfig["by_field"]?.ToString();
                 if (string.IsNullOrEmpty(fieldName)) return;
 
+                // ========== 新增：从旧渲染器中提取 Value->Label 映射 ==========
+                Dictionary<string, string> existingLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (geoLayer.Renderer is IUniqueValueRenderer oldUvRenderer)
+                {
+                    try
+                    {
+                        int count = oldUvRenderer.ValueCount;
+                        for (int i = 0; i < count; i++)
+                        {
+                            string val = oldUvRenderer.get_Value(i);
+                            string lbl = oldUvRenderer.get_Label(val);
+                            if (!string.IsNullOrEmpty(val) && !existingLabels.ContainsKey(val))
+                            {
+                                existingLabels[val] = lbl ?? val;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        FileLogger.Warn($"[ApplyLineStyle] 读取旧渲染器Label失败: {ex.Message}");
+                    }
+                }
+
                 IUniqueValueRenderer uvRenderer = new UniqueValueRendererClass();
                 uvRenderer.FieldCount = 1;
                 uvRenderer.set_Field(0, fieldName);
+                uvRenderer.UseDefaultSymbol = false;
 
+                // 处理分类配置 (stops)--根据每个stops中的value数量来识别
                 JArray stops = visualConfig["stops"] as JArray;
                 if (stops != null)
                 {
@@ -197,27 +222,68 @@ namespace MxdJsonExporter
                         JArray valueArray = stop["value"] as JArray;
                         if (valueArray == null || valueArray.Count == 0) continue;
 
-                        //string classValue = valueArray[0].ToString();
-
-                        // 提取单个分类的符号配置，构建点符号
-                        // 这里假设对于 categorical，样式要么在 "symbol" 节点下，要么直接平铺在 stop 里
-                        JToken symbolConfig = stop["symbol"] ?? stop;
-                        ISymbol symbol = BuildPointSymbol(symbolConfig);
+                        // 构建线符号 (包含单一线和复合线的处理)
+                        ISymbol symbol = BuildPointSymbol(stop);
 
                         if (symbol != null)
                         {
-                            // 这里处理多个value对应一个symbol的情况
-                            //1、去数组中的第一个值来做比较即可
-                            string primaryValue = valueArray[0].ToString();
-                            //2、将这个第一个值添加到Renderer中，挂载真实的Symbol
-                            uvRenderer.AddValue(primaryValue, primaryValue, symbol);
-                            // 3、遍历这个存储值的数组中的其他值，把他们和第一个值组合在一起
-                            for (int i = 1; i < valueArray.Count; i++)
+
+                            // 收集所有值和对应的旧标签
+                            List<string> vals = new List<string>();
+                            foreach (var vToken in valueArray) vals.Add(vToken.ToString());
+
+                            // 【关键步骤 A】取第一个值作为“主值”，构建合并后的 Label
+                            string mainValue = vals[0];
+                            string combinedLabel;
+                            if (existingLabels.TryGetValue(mainValue, out string savedLbl) && !string.IsNullOrEmpty(savedLbl))
                             {
-                                string otherValue = valueArray[i].ToString();
-                                // 在AO中实现Group效果
-                                uvRenderer.AddReferenceValue(otherValue, primaryValue);
+                                // 旧渲染器已经存了合并后的 Label，直接用！
+                                combinedLabel = savedLbl;
                             }
+                            else
+                            {
+                                // 兜底：如果主值没有旧 Label，才尝试拼接（通常不会走到这里）
+                                combinedLabel = string.Join("; ", vals);
+                            }
+
+                            // 添加主值并显式设置合并后的 Label
+                            //uvRenderer.AddValue(mainValue, combinedLabel, symbol);
+                            // 1. 添加主值（Label 留空，避免污染 Heading）
+                            uvRenderer.AddValue(mainValue, "", symbol);
+                            // 2. 设置主值的 Label（这才是图例中显示的文本）
+                            uvRenderer.set_Label(mainValue, combinedLabel);
+
+                            // 【关键步骤 B】将其余值作为“引用值”指向主值
+                            for (int i = 1; i < vals.Count; i++)
+                            {
+                                uvRenderer.AddReferenceValue(vals[i], mainValue);
+                                // ⚠️ 绝对不要在这里调用 set_Label(vals[i], ...)！
+                            }
+                        }
+                        // 【必须】清除 Heading（在所有 AddValue 之后！）
+                        if (uvRenderer is ILegendInfo li && li.LegendGroupCount > 0)
+                        {
+                            var lg = li.get_LegendGroup(0);
+                            if (lg != null) lg.Heading = ""; // 这行是解决你截图问题的关键！
+                        }
+                    }
+                }
+
+
+                // 处理默认符号（同样保留旧默认标签）
+                JToken defaultToken = visualConfig["default"];
+                if (defaultToken != null && defaultToken.Type != JTokenType.Null)
+                {
+                    ISymbol defaultSymbol = BuildPointSymbol(defaultToken);
+                    if (defaultSymbol != null)
+                    {
+                        uvRenderer.DefaultSymbol = defaultSymbol;
+                        uvRenderer.UseDefaultSymbol = true;
+
+                        if (geoLayer.Renderer is IUniqueValueRenderer oldDefRenderer
+                            && !string.IsNullOrEmpty(oldDefRenderer.DefaultLabel))
+                        {
+                            uvRenderer.DefaultLabel = oldDefRenderer.DefaultLabel;
                         }
                     }
                 }
@@ -369,11 +435,35 @@ namespace MxdJsonExporter
                 string fieldName = visualConfig["by_field"]?.ToString();
                 if (string.IsNullOrEmpty(fieldName)) return;
 
+                // ========== 新增：从旧渲染器中提取 Value->Label 映射 ==========
+                Dictionary<string, string> existingLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (geoLayer.Renderer is IUniqueValueRenderer oldUvRenderer)
+                {
+                    try
+                    {
+                        int count = oldUvRenderer.ValueCount;
+                        for (int i = 0; i < count; i++)
+                        {
+                            string val = oldUvRenderer.get_Value(i);
+                            string lbl = oldUvRenderer.get_Label(val);
+                            if (!string.IsNullOrEmpty(val) && !existingLabels.ContainsKey(val))
+                            {
+                                existingLabels[val] = lbl ?? val;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        FileLogger.Warn($"[ApplyLineStyle] 读取旧渲染器Label失败: {ex.Message}");
+                    }
+                }
+
                 IUniqueValueRenderer uvRenderer = new UniqueValueRendererClass();
                 uvRenderer.FieldCount = 1;
                 uvRenderer.set_Field(0, fieldName);
+                uvRenderer.UseDefaultSymbol = false;
 
-                // 处理分类配置 (stops)
+                // 处理分类配置 (stops)--根据每个stops中的value数量来识别
                 JArray stops = visualConfig["stops"] as JArray;
                 if (stops != null)
                 {
@@ -387,21 +477,44 @@ namespace MxdJsonExporter
 
                         if (symbol != null)
                         {
-                            // 这里处理多个value对应一个symbol的情况
-                            //1、去数组中的第一个值来做比较即可
-                            string primaryValue = valueArray[0].ToString();
+                            
+                            // 收集所有值和对应的旧标签
+                            List<string> vals = new List<string>();
+                            foreach (var vToken in valueArray) vals.Add(vToken.ToString());
 
-                            //2、将这个第一个值添加到Renderer中，挂载真实的Symbol
-                            uvRenderer.AddValue(primaryValue, primaryValue, symbol);
-
-                            // 3、遍历这个存储值的数组中的其他值，把他们和第一个值组合在一起
-                            for (int i = 1; i < valueArray.Count; i++)
+                            // 【关键步骤 A】取第一个值作为“主值”，构建合并后的 Label
+                            string mainValue = vals[0];
+                            string combinedLabel;
+                            if (existingLabels.TryGetValue(mainValue, out string savedLbl) && !string.IsNullOrEmpty(savedLbl))
                             {
-                                string otherValue = valueArray[i].ToString();
-
-                                // 在AO中实现Group效果
-                                uvRenderer.AddReferenceValue(otherValue, primaryValue);
+                                // 旧渲染器已经存了合并后的 Label，直接用！
+                                combinedLabel = savedLbl;
                             }
+                            else
+                            {
+                                // 兜底：如果主值没有旧 Label，才尝试拼接（通常不会走到这里）
+                                combinedLabel = string.Join("; ", vals);
+                            }
+
+                            // 添加主值并显式设置合并后的 Label
+                            //uvRenderer.AddValue(mainValue, combinedLabel, symbol);
+                            // 1. 添加主值（Label 留空，避免污染 Heading）
+                            uvRenderer.AddValue(mainValue, "", symbol);
+                            // 2. 设置主值的 Label（这才是图例中显示的文本）
+                            uvRenderer.set_Label(mainValue, combinedLabel);
+
+                            // 【关键步骤 B】将其余值作为“引用值”指向主值
+                            for (int i = 1; i < vals.Count; i++)
+                            {
+                                uvRenderer.AddReferenceValue(vals[i], mainValue);
+                                // ⚠️ 绝对不要在这里调用 set_Label(vals[i], ...)！
+                            }
+                        }
+                        // 【必须】清除 Heading（在所有 AddValue 之后！）
+                        if (uvRenderer is ILegendInfo li && li.LegendGroupCount > 0)
+                        {
+                            var lg = li.get_LegendGroup(0);
+                            if (lg != null) lg.Heading = ""; // 这行是解决你截图问题的关键！
                         }
                     }
                 }
@@ -416,11 +529,19 @@ namespace MxdJsonExporter
                     {
                         uvRenderer.DefaultSymbol = defaultSymbol;
                         uvRenderer.UseDefaultSymbol = true;
+
+                        // 尝试保留旧的默认标签
+                        if (geoLayer.Renderer is IUniqueValueRenderer oldDefRenderer
+                            && !string.IsNullOrEmpty(oldDefRenderer.DefaultLabel))
+                        {
+                            uvRenderer.DefaultLabel = oldDefRenderer.DefaultLabel;
+                        }
                     }
                 }
 
                 geoLayer.Renderer = (IFeatureRenderer)uvRenderer;
             }
+
         }
 
 
@@ -507,11 +628,35 @@ namespace MxdJsonExporter
                 string fieldName = visualConfig["by_field"]?.ToString();
                 if (string.IsNullOrEmpty(fieldName)) return;
 
+                // ========== 新增：从旧渲染器中提取 Value->Label 映射 ==========
+                Dictionary<string, string> existingLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (geoLayer.Renderer is IUniqueValueRenderer oldUvRenderer)
+                {
+                    try
+                    {
+                        int count = oldUvRenderer.ValueCount;
+                        for (int i = 0; i < count; i++)
+                        {
+                            string val = oldUvRenderer.get_Value(i);
+                            string lbl = oldUvRenderer.get_Label(val);
+                            if (!string.IsNullOrEmpty(val) && !existingLabels.ContainsKey(val))
+                            {
+                                existingLabels[val] = lbl ?? val;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        FileLogger.Warn($"[ApplyLineStyle] 读取旧渲染器Label失败: {ex.Message}");
+                    }
+                }
+
                 IUniqueValueRenderer uvRenderer = new UniqueValueRendererClass();
                 uvRenderer.FieldCount = 1;
                 uvRenderer.set_Field(0, fieldName);
+                uvRenderer.UseDefaultSymbol = false;
 
-                // 处理分类配置 (stops)
+                // 处理分类配置 (stops)--根据每个stops中的value数量来识别
                 JArray stops = visualConfig["stops"] as JArray;
                 if (stops != null)
                 {
@@ -519,32 +664,54 @@ namespace MxdJsonExporter
                     {
                         JArray valueArray = stop["value"] as JArray;
                         if (valueArray == null || valueArray.Count == 0) continue;
-                        // 多边形 JSON 中的 value 是直接的字符串
-                        string classValue = stop["value"]?.ToString();
-                        if (string.IsNullOrEmpty(classValue)) continue;
 
+                        // 构建线符号 (包含单一线和复合线的处理)
                         ISymbol symbol = BuildPolygonSymbol(stop);
-                        // 【有疑问】 这里有待解决的关于面的这些问题是怎么样的 
+
                         if (symbol != null)
                         {
-                            // 这里处理多个value对应一个symbol的情况
-                            //1、去数组中的第一个值来做比较即可
-                            string primaryValue = valueArray[0].ToString();
 
-                            //2、将这个第一个值添加到Renderer中，挂载真实的Symbol
-                            uvRenderer.AddValue(primaryValue, primaryValue, symbol);
+                            // 收集所有值和对应的旧标签
+                            List<string> vals = new List<string>();
+                            foreach (var vToken in valueArray) vals.Add(vToken.ToString());
 
-                            // 3、遍历这个存储值的数组中的其他值，把他们和第一个值组合在一起
-                            for (int i = 1; i < valueArray.Count; i++)
+                            // 【关键步骤 A】取第一个值作为“主值”，构建合并后的 Label
+                            string mainValue = vals[0];
+                            string combinedLabel;
+                            if (existingLabels.TryGetValue(mainValue, out string savedLbl) && !string.IsNullOrEmpty(savedLbl))
                             {
-                                string otherValue = valueArray[i].ToString();
-
-                                // 在AO中实现Group效果
-                                uvRenderer.AddReferenceValue(otherValue, primaryValue);
+                                // 旧渲染器已经存了合并后的 Label，直接用！
+                                combinedLabel = savedLbl;
                             }
+                            else
+                            {
+                                // 兜底：如果主值没有旧 Label，才尝试拼接（通常不会走到这里）
+                                combinedLabel = string.Join("; ", vals);
+                            }
+
+                            // 添加主值并显式设置合并后的 Label
+                            //uvRenderer.AddValue(mainValue, combinedLabel, symbol);
+                            // 1. 添加主值（Label 留空，避免污染 Heading）
+                            uvRenderer.AddValue(mainValue, "", symbol);
+                            // 2. 设置主值的 Label（这才是图例中显示的文本）
+                            uvRenderer.set_Label(mainValue, combinedLabel);
+
+                            // 【关键步骤 B】将其余值作为“引用值”指向主值
+                            for (int i = 1; i < vals.Count; i++)
+                            {
+                                uvRenderer.AddReferenceValue(vals[i], mainValue);
+                                // ⚠️ 绝对不要在这里调用 set_Label(vals[i], ...)！
+                            }
+                        }
+                        // 【必须】清除 Heading（在所有 AddValue 之后！）
+                        if (uvRenderer is ILegendInfo li && li.LegendGroupCount > 0)
+                        {
+                            var lg = li.get_LegendGroup(0);
+                            if (lg != null) lg.Heading = ""; // 这行是解决你截图问题的关键！
                         }
                     }
                 }
+
                 // 处理默认符号 (default)
                 JToken defaultToken = visualConfig["default"];
                 if (defaultToken != null && defaultToken.Type != JTokenType.Null)
@@ -554,6 +721,12 @@ namespace MxdJsonExporter
                     {
                         uvRenderer.DefaultSymbol = defaultSymbol;
                         uvRenderer.UseDefaultSymbol = true;
+                        // 尝试保留旧的默认标签
+                        if (geoLayer.Renderer is IUniqueValueRenderer oldDefRenderer
+                            && !string.IsNullOrEmpty(oldDefRenderer.DefaultLabel))
+                        {
+                            uvRenderer.DefaultLabel = oldDefRenderer.DefaultLabel;
+                        }
                     }
                 }
 

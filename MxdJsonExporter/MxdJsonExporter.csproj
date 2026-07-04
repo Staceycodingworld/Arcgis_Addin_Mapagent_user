@@ -68,6 +68,9 @@
     <Reference Include="ESRI.ArcGIS.Geodatabase, Version=10.8.0.0, Culture=neutral, PublicKeyToken=8fc3cc631e44ad86">
       <EmbedInteropTypes>True</EmbedInteropTypes>
     </Reference>
+    <Reference Include="ESRI.ArcGIS.GeoDatabaseUI, Version=10.8.0.0, Culture=neutral, PublicKeyToken=8fc3cc631e44ad86">
+      <EmbedInteropTypes>True</EmbedInteropTypes>
+    </Reference>
     <Reference Include="ESRI.ArcGIS.Geometry, Version=10.8.0.0, Culture=neutral, PublicKeyToken=8fc3cc631e44ad86, processorArchitecture=MSIL">
       <EmbedInteropTypes>False</EmbedInteropTypes>
     </Reference>
@@ -132,6 +135,7 @@
     </Compile>
     <Compile Include="Parsers\MxdParse.cs" />
     <Compile Include="Parsers\ParseLayerInfo.cs" />
+    <Compile Include="Parsers\ParseLayoutElements.cs" />
     <Compile Include="Parsers\ParseMxdui.cs" />
     <Compile Include="Parsers\ParseSymbolInfo.cs" />
     <Compile Include="PhotoStyleViewer.cs">
@@ -141,6 +145,16 @@
       <DependentUpon>PhotoStyleViewer.cs</DependentUpon>
     </Compile>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Properties\Resources.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DesignTime>True</DesignTime>
+      <DependentUpon>Resources.resx</DependentUpon>
+    </Compile>
+    <Compile Include="Properties\Settings.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DesignTimeSharedInput>True</DesignTimeSharedInput>
+      <DependentUpon>Settings.settings</DependentUpon>
+    </Compile>
     <Compile Include="SettingPage.cs">
       <SubType>UserControl</SubType>
     </Compile>
@@ -165,11 +179,6 @@
     <AddInContent Include="Images\MxdJsonExporter.png" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Properties\Resources.Designer.cs">
-      <AutoGen>True</AutoGen>
-      <DesignTime>True</DesignTime>
-      <DependentUpon>Resources.resx</DependentUpon>
-    </Compile>
     <Compile Include="ShowWindowButton.cs" />
     <AddInContent Include="Images\ShowWindowButton.png" />
   </ItemGroup>
@@ -191,6 +200,7 @@
     <EmbeddedResource Include="Properties\Resources.resx">
       <Generator>ResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+      <SubType>Designer</SubType>
     </EmbeddedResource>
     <EmbeddedResource Include="SettingPage.resx">
       <DependentUpon>SettingPage.cs</DependentUpon>
@@ -200,12 +210,17 @@
     </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
+    <None Include="app.config" />
     <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
     <AddInContent Include="Images\MxdDockWindow.png" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="Properties\Settings.settings">
+      <Generator>SettingsSingleFileGenerator</Generator>
+      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
     <None Include="Resources\fa-solid-robot.png" />
   </ItemGroup>
   <ItemGroup>
@@ -259,6 +274,15 @@
   <ItemGroup>
     <None Include="Resources\new1.png" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="Resources\Icon1.ico" />
+    <None Include="Resources\label_robot2.png" />
+    <None Include="Resources\label_robot1.png" />
+    <None Include="Resources\label_user.png" />
+    <None Include="Resources\label_robot.png" />
+    <None Include="Resources\robot.png" />
+    <None Include="Resources\user.png" />
+  </ItemGroup>
   <PropertyGroup>
     <ZipFileExtension>esriAddIn</ZipFileExtension>
     <AddInTargetProduct>Desktop</AddInTargetProduct>
@@ -288,4 +312,8 @@
     </PropertyGroup>
     <Error Condition="!Exists('..\packages\Microsoft.Web.WebView2.1.0.3912.50\build\Microsoft.Web.WebView2.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\Microsoft.Web.WebView2.1.0.3912.50\build\Microsoft.Web.WebView2.targets'))" />
   </Target>
+  <PropertyGroup>
+    <PostBuildEvent>
+    </PostBuildEvent>
+  </PropertyGroup>
 </Project>

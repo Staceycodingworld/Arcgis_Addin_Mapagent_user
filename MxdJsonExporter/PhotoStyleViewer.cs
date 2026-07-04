@@ -22,6 +22,8 @@ namespace MxdJsonExporter
         public PhotoStyleViewer(StyleImageInfo imageinfo, MapDesignManager mapDesigner, MapStateManager stateManager)
         {
             InitializeComponent();
+            this.StartPosition = FormStartPosition.CenterParent;  // ← 加这一行
+
             _info = imageinfo;
             _mapDesigner = mapDesigner;
             _mapState = stateManager;

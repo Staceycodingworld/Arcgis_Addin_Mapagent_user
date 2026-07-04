@@ -103,7 +103,9 @@ namespace MxdJsonExporter
                         xmax = totalEnvelope.IsEmpty ? (double?)null : totalEnvelope.XMax,
                         ymax = totalEnvelope.IsEmpty ? (double?)null : totalEnvelope.YMax
                     },
-                    Layers = new List<object>()
+                    Layers = new List<object>(),
+                    LayoutElements = new List<object>(),
+                    Graph = new List<object>()
                 };
 
 
@@ -119,6 +121,12 @@ namespace MxdJsonExporter
                     ConsoleLog($"已解析图层 {i}: {layer.Name} ({ParseLayerInfo.GetLayerType(layer)})\n");
                 }
 
+                // 5.1 提取整饰样式要素
+                mxdStructure.LayoutElements.Add(ParseLayoutElements.ExportLayoutElements(mapDoc));
+
+                // 5.2 提取统计图表添加
+                mxdStructure.Graph.Add(ParseLayoutElements.ExtractChartRenderers(mapDoc));
+
                 // 6. 生成 JSON 字符串
                 string jsonString = JsonConvert.SerializeObject(mxdStructure, Formatting.Indented);
                 _currentMxdJson = jsonString;
@@ -133,7 +141,7 @@ namespace MxdJsonExporter
                 //}
 
                 // 8. 判断是否是新建未保存的文档（未保存时它会返回 .mxt 模板文件，通常是 Normal.mxt）
-                string defaultFileName = "D:\\Arcgis\\Addins\\Untitled.json";
+                string defaultFileName = @"E:\Arcgis10.8\MXD_parse\广州地图(整饰和图表）.json";
                 //string initialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                 File.WriteAllText(defaultFileName, _currentMxdJson);
                 //if (!string.IsNullOrEmpty(mxdPath) && mxdPath.EndsWith(".mxd", StringComparison.OrdinalIgnoreCase))
@@ -173,6 +181,7 @@ namespace MxdJsonExporter
             finally
             {
                 if (mapDoc != null)
+                    // COM对象需要释放资源
                     Marshal.ReleaseComObject(mapDoc);
             }
 

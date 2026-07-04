@@ -15,6 +15,7 @@ using System.Net.Http;
 using Newtonsoft.Json.Linq;
 using ESRI.ArcGIS.Geodatabase;
 using System.Drawing;
+using System.Threading;
 
 namespace MxdJsonExporter
 {
@@ -29,12 +30,17 @@ namespace MxdJsonExporter
         // 定义一个私有标志位，记录当前是否处于“风格迁移”返回模式
         private bool _isStyleTransferMode = false;
         private string _currentImageId; // 用于暂存传过来的 image_id
+        // 由于所有的交互都在这个页面，所以在这个页面定义是什么交互模式，现在是本地图片风格迁移
+        private bool _isUploadStyleTransfer = false;
         private readonly MapStateManager _stateManager;
         private readonly IMxDocument _mxDoc;
         // 用来接收传递上下文的
         private readonly MapRuntimeContext _runtime;
         private readonly MapDesignManager _mapDesigner;
-        public MxdDockWindow(MapRuntimeContext runtime, MapDesignManager mapDesigner)
+        // 后端 AI 智能体的客户端
+        private readonly MapDesignerClient _aiClient;
+
+        public MxdDockWindow(MapRuntimeContext runtime, MapDesignManager mapDesigner, MapDesignerClient aiClient )
         {
 
             InitializeComponent();
@@ -48,6 +54,7 @@ namespace MxdJsonExporter
             _mxDoc = _runtime.MxDocument;
             _stateManager = _runtime.StateManager;
             _mapDesigner = mapDesigner;
+            _aiClient = aiClient;
             // ✅ UI 订阅基础设施的事件
             _runtime.EventWatcher.DocumentClosed += OnDocumentClosedAsync;
 
@@ -209,83 +216,142 @@ namespace MxdJsonExporter
         }
 
         // 这个部分是动态添加数据形成bubble效果
-        private Panel CreateChatBubble(string text, bool isUser)
+        private Panel CreateChatBubble(string text, bool isUser, int? round = null)
         {
-             // ✅ 动态计算最大宽度：面板可用宽度 - 左右Padding - 左右Margin - 安全余量
             int maxBubbleWidth = flowLayoutPanel1.ClientSize.Width
                                  - flowLayoutPanel1.Padding.Horizontal
-                                 - 10; // 20为Panel.Margin.Horizontal + 安全余量
+                                 - 50;
 
-
-            // 1️⃣ 创建 Label
+            // 1️⃣ 创建消息 Label
             Label lbl = new Label();
             lbl.Text = text;
             lbl.AutoSize = true;
-            lbl.MaximumSize = new Size(maxBubbleWidth, 0); // ✅ 动态宽度，杜绝溢出
-            
-            lbl.Padding = new Padding(10);
-            lbl.Margin = new Padding(3);
-            lbl.BackColor = isUser ? Color.LightGray : Color.LightGreen;
-            lbl.ForeColor = isUser ? Color.Black : Color.Black;
+            lbl.MaximumSize = new Size(maxBubbleWidth, 0);
+            lbl.Padding = new Padding(8);
+            lbl.Margin = new Padding(0);              // ✅ 改为0，不额外占宽度
+            lbl.BackColor = isUser ? Color.LightGray : Color.Green;
+            lbl.ForeColor = isUser ? Color.Black : Color.White;
             lbl.Font = new Font("Segoe UI", 10F);
             lbl.TextAlign = ContentAlignment.MiddleLeft;
-            //lbl.Dock = isUser ? DockStyle.Right : DockStyle.Left;                      
-            
-            //// 2️⃣ 创建 Panel 包裹 Label
-            //Panel panel = new Panel();
-            //panel.AutoSize = true;
-            //panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            //panel.Padding = new Padding(3);
-            //panel.Margin = new Padding(3, 0, 3, 0);
-            //panel.Controls.Add(lbl);
-            // 2️⃣ 改用 TableLayoutPanel 包裹 Label + LinkLabel
-            TableLayoutPanel panel = new TableLayoutPanel();
-            panel.AutoSize = true;
-            panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            panel.Padding = new Padding(3);
-            panel.Margin = new Padding(3, 0, 3, 0);
-            panel.ColumnCount = 1;
-            panel.RowCount = 2;
-            // 第一行：气泡 Label（高度随内容）
-            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            // 第二行：回滚 LinkLabel（高度随内容）
-            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            panel.Controls.Add(lbl, 0, 0);          // 第1行
-            // AI助手端才需要这个
+            // 2️⃣ 创建头像
+            PictureBox avatar = new PictureBox();
+            avatar.Image = isUser ? Properties.Resources.label_user : Properties.Resources.label_robot2;
+            avatar.Size = new Size(25, 25);
+            avatar.SizeMode = PictureBoxSizeMode.Zoom;
+            avatar.BackColor = Color.Transparent;
+            avatar.Margin = new Padding(0, 3, 0, 3);
+
+            // 3️⃣ 内容区
+            TableLayoutPanel contentPanel = new TableLayoutPanel();
+            contentPanel.AutoSize = true;
+            contentPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            contentPanel.Padding = new Padding(0);    // ✅ 改为0
+            contentPanel.Margin = new Padding(0);     // ✅ 改为0
+            contentPanel.ColumnCount = 1;
+            contentPanel.RowCount = isUser ? 1 : 2;
+            contentPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             if (!isUser)
             {
-                // 创建一个用于回滚的linklabel
+                contentPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            }
+            contentPanel.Controls.Add(lbl, 0, 0);
+
+            if (!isUser)
+            {
                 LinkLabel linkRollback = new LinkLabel();
-                linkRollback.Text = "重置";   // round 需要作为参数传入方法
+                linkRollback.Text = "重置";
                 linkRollback.AutoSize = true;
                 linkRollback.Font = new Font("Segoe UI", 10F);
+
+                // ✅ 新增：默认禁用，防止在请求完成前被误点
+                linkRollback.Enabled = false;
+                linkRollback.LinkColor = Color.Gray;       // 灰色表示不可用
+                linkRollback.DisabledLinkColor = Color.Gray;
+
                 linkRollback.LinkColor = Color.Blue;
                 linkRollback.ActiveLinkColor = Color.DarkBlue;
                 linkRollback.LinkBehavior = LinkBehavior.HoverUnderline;
                 linkRollback.Margin = new Padding(0);
                 linkRollback.Padding = new Padding(10, 0, 10, 2);
-                linkRollback.TextAlign = ContentAlignment.MiddleRight;
-                linkRollback.Dock = DockStyle.Right;   // 靠右显示
-                panel.Controls.Add(linkRollback, 0, 1); // 第2行
-                // 在上面的 label 等都设置完后再绑定 Click
+                linkRollback.Dock = DockStyle.Right;
+                contentPanel.Controls.Add(linkRollback, 0, 1);
+
+                // ✅ 核心改动：直接把 round 存在 LinkLabel 自己的 Tag 里
+                linkRollback.Tag = round.Value;
+                // ✅ 增加 Tag 空值防护
+                // ✅ Click 事件不再需要爬 Parent 树
                 linkRollback.Click += (s, e) =>
                 {
-                    // 执行时实时从 panel.Tag 读取，不要求在绑定时就存在
-                    int targetRound = (int)((LinkLabel)s).Parent.Tag;
+                    var link = (LinkLabel)s;
+                    if (!link.Enabled || link.Tag == null) return;
+
+                    int targetRound = (int)((LinkLabel)s).Parent.Parent.Parent.Tag;
                     RollbackToRound(targetRound);
                 };
             }
-                      
-            // ✅ 关键：让Panel占满整行宽度，这样内部Label才能正确换行
-            panel.Width = maxBubbleWidth + 10;
-            //panel.Controls.Add(lbl);
 
-            // ✅ 通过Dock实现左右对齐（FlowLayoutPanel中Dock会占据当前行的剩余空间）
-            //panel.Dock = isUser ? DockStyle.Right : DockStyle.Left;
-            panel.Anchor = isUser ? AnchorStyles.Right : AnchorStyles.Left;
-            FileLogger.Info($"Text: '{text}', LabelHeight: {lbl.Height}, PanelHeight: {panel.Height}");
-            return panel;
+            // 4️⃣ 头像 + 内容区
+            TableLayoutPanel bubbleContent = new TableLayoutPanel();
+            bubbleContent.AutoSize = true;
+            bubbleContent.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            bubbleContent.ColumnCount = 1;
+            bubbleContent.RowCount = 2;
+            bubbleContent.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bubbleContent.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bubbleContent.Margin = new Padding(0);
+            bubbleContent.Padding = new Padding(0);
+
+            // ✅ 两边都是：头像在上面一行，内容在下面一行
+            bubbleContent.Controls.Add(avatar, 0, 0);       // 第0行：头像
+            bubbleContent.Controls.Add(contentPanel, 0, 1);  // 第1行：消息内容
+
+            // ✅ 对齐方式：通过 Anchor 控制
+            if (isUser)
+            {
+                // 用户：都右对齐
+                avatar.Anchor = AnchorStyles.Right;
+                contentPanel.Anchor = AnchorStyles.Right;
+            }
+            else
+            {
+                // AI：都左对齐
+                avatar.Anchor = AnchorStyles.Left;
+                contentPanel.Anchor = AnchorStyles.Left;
+            }
+
+            // 5️⃣ 全宽行容器
+            Panel rowContainer = new Panel();
+            rowContainer.AutoSize = true;
+            rowContainer.AutoSizeMode = AutoSizeMode.GrowOnly;
+            //rowContainer.Height = bubbleContent.Height + 2;
+            rowContainer.Margin = new Padding(0, 2, 0, 4);
+            rowContainer.Padding = new Padding(0);
+            rowContainer.BackColor = Color.Transparent;
+
+            bubbleContent.Location = new System.Drawing.Point(0, 0);
+            rowContainer.Controls.Add(bubbleContent);
+
+            if (isUser)
+            {
+                rowContainer.Paint += (s, e) =>
+                {
+                    int x = rowContainer.ClientSize.Width - bubbleContent.Width;
+                    bubbleContent.Location = new System.Drawing.Point(Math.Max(0, x), 0);
+                };
+                
+            }
+            else
+            {
+                bubbleContent.Location = new System.Drawing.Point(0, 0);
+                //bubbleContent.Location = System.Drawing.Point.Empty;
+            }
+
+            int scrollBarWidth = SystemInformation.VerticalScrollBarWidth;
+            rowContainer.Width = flowLayoutPanel1.ClientSize.Width - scrollBarWidth - 20;
+
+            FileLogger.Info($"Text: '{text}', LabelHeight: {lbl.Height}, PanelHeight: {bubbleContent.Height}");
+            return rowContainer;
         }
 
         // 回滚到上次的stylejson
@@ -293,7 +359,23 @@ namespace MxdJsonExporter
         {
             string workspaceDir = _stateManager.getWorkspaceDir();
             string snapStyleJsonPath = System.IO.Path.Combine(workspaceDir, $"{round}.json");
-            _mapDesigner.ApplyAiResultToMap(snapStyleJsonPath);
+            // ⭐ 核心防御：检查文件是否存在，不存在则安全跳过
+            if (!System.IO.File.Exists(snapStyleJsonPath))
+            {
+                FileLogger.Warn($"[回滚] 第{round}轮快照文件不存在，跳过回滚");
+                return;
+            }
+
+            try
+            {
+                _mapDesigner.ApplyAiResultToMap(snapStyleJsonPath);
+                FileLogger.Info($"[回滚] 成功回滚到第{round}轮样式");
+            }
+            catch (Exception ex)
+            {
+                // ⭐ 即使文件存在，ApplyAiResultToMap 仍可能因JSON损坏等原因失败
+                FileLogger.Error($"[回滚] 应用第{round}轮快照失败: {ex.Message}");
+            }
         }
 
         private void UpdateSendButtonState()
@@ -310,6 +392,7 @@ namespace MxdJsonExporter
         // 清理 flowLayoutPanel 中的所有内容
         public void ClearChatPanel()
         {
+            FileLogger.Info($"[清理] 开始清理 FlowLayoutPanel，当前控件数: {flowLayoutPanel1.Controls.Count}");
             while (flowLayoutPanel1.Controls.Count > 0)
             {
                 var ctrl = flowLayoutPanel1.Controls[0];
@@ -343,7 +426,66 @@ namespace MxdJsonExporter
             ctrl.Dispose();
         }
 
-        // 提取 ArcMap 等待逻辑为独立方法
+        private void UpdateAiBubble(Panel rowContainer, string text, bool canReset = false)
+        {
+            if (rowContainer == null || rowContainer.IsDisposed) return; // ✅ 防御已销毁控件
+            // rowContainer → bubbleContent → [avatar, contentPanel] → contentPanel → [lbl, linkRollback]
+            Label lbl = null;
+            LinkLabel linkRollback = null;
+
+            // rowContainer 的第一个子控件是 bubbleContent
+            // 一次遍历同时找到 Label 和 LinkLabel
+            foreach (Control ctrl in rowContainer.Controls)
+            {
+                if (ctrl is TableLayoutPanel bubble)
+                {
+                    foreach (Control child in bubble.Controls)
+                    {
+                        if (child is TableLayoutPanel content)
+                        {
+                            // ✅ 移除 break，一次遍历找齐所有目标控件
+                            foreach (Control c in content.Controls)
+                            {
+                                if (c is Label l && lbl == null)
+                                    lbl = l;
+                                else if (c is LinkLabel ll && linkRollback == null)
+                                    linkRollback = ll;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1️⃣ 更新文本
+            if (lbl != null)
+            {
+                int maxW = flowLayoutPanel1.ClientSize.Width - flowLayoutPanel1.Padding.Horizontal - 40;
+                if (maxW < 100) maxW = 100;
+                lbl.MaximumSize = new Size(maxW, 0);
+                lbl.Text = text;
+                lbl.AutoSize = true;
+            }
+
+            // 2️⃣ ✅ 现在 linkRollback 不再是 null，状态可以正确更新了
+            if (linkRollback != null)
+            {
+                linkRollback.Enabled = canReset;
+                linkRollback.LinkColor = canReset ? Color.Blue : Color.Gray;
+                linkRollback.DisabledLinkColor = Color.Gray;
+                // ✅ 强制重绘，防止颜色更新不刷新
+                linkRollback.Invalidate();
+            }
+
+            // 3️⃣ 更新高度并滚动
+            if (rowContainer.Controls.Count > 0 && rowContainer.Controls[0] is TableLayoutPanel bc)
+            {
+                rowContainer.Height = bc.Height + 10;
+            }
+
+            flowLayoutPanel1.PerformLayout();
+            flowLayoutPanel1.ScrollControlIntoView(rowContainer);
+        }
+
         private void WaitForArcMapIdle()
         {
             FileLogger.Info("[等待] 等待 ArcMap 渲染稳定...");
@@ -363,6 +505,43 @@ namespace MxdJsonExporter
             }
         }
 
+        // ✅ 统一的滚动到底部方法
+        /// <summary>
+        /// 强制将 FlowLayoutPanel 滚动到最底部
+        /// </summary>
+        private void ScrollToBottom()
+        {
+            // ⚠️ 必须用 BeginInvoke，确保在 UI 线程的下一个消息循环执行
+            // 此时 FlowLayoutPanel 才完成了真正的布局计算
+            if (flowLayoutPanel1.InvokeRequired)
+            {
+                flowLayoutPanel1.BeginInvoke(new Action(ScrollToBottom));
+                return;
+            }
+
+            // 关键：先挂起布局，避免中间态触发不必要的重绘
+            flowLayoutPanel1.SuspendLayout();
+            try
+            {
+                // 强制立即重新计算布局（这是核心！）
+                flowLayoutPanel1.PerformLayout();
+
+                // 计算最大可滚动距离
+                int maxScroll = flowLayoutPanel1.DisplayRectangle.Height
+                              - flowLayoutPanel1.ClientSize.Height;
+
+                if (maxScroll > 0)
+                {
+                    // ⚠️ AutoScrollPosition 的值必须是负数！这是 WinForms 的历史设计
+                    flowLayoutPanel1.AutoScrollPosition = new System.Drawing.Point(0, maxScroll);
+                }
+            }
+            finally
+            {
+                flowLayoutPanel1.ResumeLayout(true);
+            }
+        }
+
         // 注意Manager必须是类级别的字段，绝不能放在
         private async void btnSend_Click(object sender, EventArgs e)
         {
@@ -376,7 +555,19 @@ namespace MxdJsonExporter
             }
             if (string.IsNullOrEmpty(userMessage))
             {
-                FileLogger.Info("\n⚠️ 错误: 请输入制图需求！");
+                MessageBox.Show("\n⚠️ 错误: 请输入制图需求！");
+                return;
+            }
+            var missingFields = new List<string>();
+            if (string.IsNullOrWhiteSpace(_stateManager._apiKey)) missingFields.Add("API Key");
+            if (string.IsNullOrWhiteSpace(_stateManager._llmodel)) missingFields.Add("模型名称");
+            if (string.IsNullOrWhiteSpace(_stateManager._llmUrl)) missingFields.Add("API 地址");
+            if (string.IsNullOrWhiteSpace(_stateManager._portUrl)) missingFields.Add("端口地址");
+            if (missingFields.Count > 0)
+            {
+                MessageBox.Show(
+                    $"以下配置项缺失，请在设置页补充：\n• {string.Join("\n• ", missingFields)}",
+                    "配置不完整", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             // SessionId 还没准备好，按钮理应被禁用
@@ -396,150 +587,546 @@ namespace MxdJsonExporter
             // 1. 用户消息
             Panel userBubble = CreateChatBubble(userMessage, true);
             flowLayoutPanel1.Controls.Add(userBubble);
-            flowLayoutPanel1.ScrollControlIntoView(userBubble);
+            /*flowLayoutPanel1.ScrollControlIntoView(userBubble);*/  // ✅ 替换原来的 ScrollControlIntoView            
+            ScrollToBottom(); // ✅
+
+            // 2. AI消息占位
+            Panel aiBubble = CreateChatBubble("正在构建，请稍等.....", false, _stateManager.CurrentRound);
+            flowLayoutPanel1.Controls.Add(aiBubble);
+            ScrollToBottom(); // ✅
+
+            // 3. 强制 FlowLayoutPanel 完成布局计算
+            //flowLayoutPanel1.PerformLayout();
+            //flowLayoutPanel1.Update();
+
+            //// ✅ 关键：在添加真实控件之前，先临时撑大内容高度
+            //// 预估两条气泡的最大可能高度（例如 300px）
+            //int estimatedHeight = 300;
+            //flowLayoutPanel1.AutoScrollMinSize = new Size(
+            //    0,
+            //    flowLayoutPanel1.VerticalScroll.Maximum + estimatedHeight
+            //);
+
+            //// ✅ 挂起布局 → 批量添加 → 强制同步布局 → 恢复 → 滚动
+            //flowLayoutPanel1.SuspendLayout();
+            //try
+            //{
+            //    flowLayoutPanel1.Controls.Add(userBubble);
+            //    flowLayoutPanel1.Controls.Add(aiBubble);
+            //}
+            //finally
+            //{
+            //    flowLayoutPanel1.ResumeLayout(false); // ✅ 先恢复但不立即布局
+            //}
+
+            //// ✅ 移除预撑高度，让真实内容接管
+            //flowLayoutPanel1.AutoScrollMinSize = Size.Empty;
+
+            //// 等待布局引擎基于真实内容完成最终结算
+            //await Task.Delay(50);
+            //flowLayoutPanel1.PerformLayout();
+
+            //// ✅ 手动滚动到底部（此时坐标一定是准确的）
+            //int targetY = Math.Max(0,
+            //    flowLayoutPanel1.VerticalScroll.Maximum - flowLayoutPanel1.ClientSize.Height + 2);
+            //flowLayoutPanel1.AutoScrollPosition = new System.Drawing.Point(0, targetY);
+
+            // 4. 延迟一帧再滚动，确保布局已经稳定
+            //this.BeginInvoke((MethodInvoker)delegate
+            //{
+            //    flowLayoutPanel1.ScrollControlIntoView(aiBubble);
+            //});
 
             // 在这里应该再清理一下输入框
             txtUserInput.Clear();
             this.btnSend.Enabled = false;
+            this.photoButton.Enabled = false;
+            //flowLayoutPanel1.Controls.Add(aiBubble);
+            /*flowLayoutPanel1.ScrollControlIntoView(aiBubble); */ // ✅ 替换原来的刷新+滚动
 
+            //// 3. 强制布局计算完成后再滚动
+            //flowLayoutPanel1.PerformLayout();
+            //flowLayoutPanel1.Update();
+
+            //this.BeginInvoke((MethodInvoker)delegate
+            //{
+            //    flowLayoutPanel1.ScrollControlIntoView(aiBubble);
+            //    flowLayoutPanel1.PerformLayout();
+            //});           
             FileLogger.Info($"\n我: {userMessage}");
-            FileLogger.Info("系统: 正在思考并呼叫 Python 后端...");
+            FileLogger.Info("系统: 正在思考并呼叫 Python 后端..."); 
 
-            // 1. 直接调用写好的类发送usermessage
-            try
+            // ====== 路由到不同场景 ======
+            if (_isStyleTransferMode && !string.IsNullOrEmpty(_currentImageId))
             {
-                // ==========================================
-                // 【关键修改】：这种部分通过runtime上下文传递
-                // ==========================================
-                var arcMapApp = _runtime.ArcMapApp;
-
-                // 确保你已经把 MapDesignManager 的构造函数改成了接收 IApplication (见上一条回复)
-                //var manager = new MapDesignManager(_runtime);
-
-                // 添加占位气泡
-                Panel aiBubble = CreateChatBubble("正在构建，请稍等.....", false);
-                flowLayoutPanel1.Controls.Add(aiBubble);
-                flowLayoutPanel1.ScrollControlIntoView(aiBubble);
-                // 承接bubble中要放的信息
-                string aiReply;
-                // 所有关于状态管理的都放在statemanager
-                // 所有button click之后的逻辑都放在这里
-                if (_isStyleTransferMode && !string.IsNullOrEmpty(_currentImageId))
-                {
-                    if (!_stateManager.HasStartedChat)
-                    {
-                        // 用户第一次发送消息，AI正式开始对话
-                        aiReply = _mapDesigner.StartStyleTransfer(_currentImageId);
-
-                        // 标记对话已开始
-                        _stateManager.MarkChatStarted();
-                        // ═══════════════════════════════════════════════════════════
-                        // ✅ 等待 ArcMap 渲染稳定：ShowDialog 导致消息积压，
-                        //    ArcMap 在后台进行渐进式重渲染。必须等它完成再修改 COM，
-                        //    否则会中断渲染循环导致 endless drawing + TOC 空白。
-                        // ═══════════════════════════════════════════════════════════
-                        WaitForArcMapIdle();
-                        
-                        // 每次执行完要给这两个重新置空，只有在其它页面点击触发了才会再传入值
-                        _isStyleTransferMode = false;
-                        _currentImageId = null;
-
-                    }
-                    else
-                    {
-                        // 已经开始过风格迁移，现在是继续迁移
-                        aiReply = _mapDesigner.ContinueStyleTransfer(_currentImageId);
-                        // ArcMap 渲染等待
-                        WaitForArcMapIdle();
-                        _isStyleTransferMode = false;
-                        _currentImageId = null;
-                    }
-                }
-                else
-                {
-                    if (!_stateManager.HasStartedChat)
-                    {
-                        // 用户第一次发送消息，AI正式开始对话
-                        aiReply = await _mapDesigner.RunFullPipelineAsync(userMessage);
-
-                        // 标记对话已开始
-                        _stateManager.MarkChatStarted();
-                    }
-                    else
-                    {
-                        // 已经开始对话，后续消息继续 refine
-                        aiReply = await _mapDesigner.RefineMapStyleAsync(userMessage);
-                    }
-                }
-                // 对话快照                
-                int round = _stateManager.CurrentRound;
-                if(round <= 20)
-                {
-                    _stateManager.SaveSnapshotAsync(round, _stateManager.CurrentStyleJson);
-                    _stateManager.CurrentRound++;
-                    if (aiBubble != null)
-                        aiBubble.Tag = round;
-                }
-                else
-                {
-                    ClearChatPanel();
-                    _stateManager.CurrentRound = 1;
-                    // 【待添加】如果这里清空panel则不需要执行后面的，或者也可以不用因为后面的判断后会跳过
-
-                }
-
-                // AI气泡
-                // 确保在UI线程上执行，增加防御性编程
-                SafeInvoke(() =>
-                {
-                    if (aiBubble.Controls.Count > 0 && aiBubble.Controls[0] is Label lbl)
-                    {
-                        int maxW = flowLayoutPanel1.ClientSize.Width - flowLayoutPanel1.Padding.Horizontal - 20;
-                        if (maxW < 100) maxW = 100;
-
-                        lbl.MaximumSize = new Size(maxW, 0);
-                        lbl.Text = aiReply;
-                        lbl.AutoSize = true;
-                    }
-                    flowLayoutPanel1.ScrollControlIntoView(aiBubble);
-                });
-                // 4️⃣ 滚动到最新消息
-                // 等待布局完成后再微调滚动位置，留出底部间距
-                //flowLayoutPanel1.ScrollControlIntoView(aiBubble);
-                // 强制布局完成，让 AutoSize Panel 的高度生效
-                flowLayoutPanel1.PerformLayout();
-                Application.DoEvents();
-                // 直接滚动到内容区域最底部，确保最后一条气泡完整可见
-                int bottomPos = flowLayoutPanel1.DisplayRectangle.Height - flowLayoutPanel1.ClientSize.Height;
-                if (bottomPos > 0)
-                    flowLayoutPanel1.AutoScrollPosition = new System.Drawing.Point(0, bottomPos);
-
+                DispatchStyleTransfer(aiBubble);
             }
-            catch (Exception ex)
+            else if (_isUploadStyleTransfer )
             {
-                Panel errorBubble =
-                CreateChatBubble(
-                    "发生错误：" + ex.Message,
-                    false);
-
-                flowLayoutPanel1.Controls.Add(errorBubble);
+                DispatchUploadImage(aiBubble);
             }
-            finally
+            else
             {
-                //【有修改】
-                if (!IsDisposed &&
-                    btnSend != null &&
-                    !btnSend.IsDisposed)
-                {
-                    SafeInvoke(() =>
-                    {
-                        btnSend.Enabled = true;
-                    });
-                }
+                DispatchChat(userMessage, aiBubble);
             }
 
         }
 
+
+        /// <summary>
+        /// 统一管理对话轮次、快照保存与超轮次清理
+        /// 返回 true 表示触发了清理（UI 已更新），false 表示正常递增
+        /// </summary>
+        private bool ManageRoundAndSnapshot(Panel aiBubble, string currentStyleJson)
+        {
+            int round = _stateManager.CurrentRound;
+
+            // ⚠️ 关键修复：无论是否超限，都必须先保存当前轮的快照
+            if (round <= 20)
+            {
+                _stateManager.SaveSnapshotAsync(round, currentStyleJson);
+                _stateManager.CurrentRound++;
+                if (aiBubble != null)
+                    aiBubble.Tag = round;
+                return false; // 未触发清理
+            }
+            else
+            {
+                // 超过20轮：先保存第20轮的最终状态作为新会话起点
+                _stateManager.SaveSnapshotAsync(20, currentStyleJson);
+
+                // ⭐  异步通知服务端重置会话（不阻塞 UI）
+                string sessionId = _stateManager.CurrentSessionId;
+                string portUrl = _stateManager._portUrl;
+                ThreadPool.QueueUserWorkItem(async _ =>
+                {
+                    try
+                    {
+                        await _mapDesigner.ResetDesignSessionAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        FileLogger.Error($"[轮次管理] 服务端会话重置异常: {ex.Message}");
+                    }
+                });
+
+                // ⭐ 用 MessageBox 替代气泡，强制用户确认，同时给 UI 刷新留出时间
+                MessageBox.Show(
+                    "对话已超过20轮，历史记录已自动清理以保障性能。\n\n当前样式已保留为新会话起点，请继续输入新的制图需求。",
+                    "会话已重置",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information
+                );
+
+                // 清理 UI
+                ClearChatPanel();
+
+                // 重置轮次为1，并将当前样式设为新的基准
+                _stateManager.CurrentRound = 1;
+                _stateManager.SetCurrentStyleJson(currentStyleJson);
+
+                
+
+                FileLogger.Info($"[轮次管理] 已清理历史，从第1轮重新开始，基准样式已更新");
+                return true; // 触发了清理
+            }
+        }
+
+        private void DispatchStyleTransfer(Panel aiBubble)
+        {
+            bool isFirst = !_stateManager.HasStartedChat;
+            string imgId = _currentImageId;
+
+            // 保存 UI 线程需要恢复的状态
+            string sessionId = _runtime.StateManager.CurrentSessionId;
+            string currentStyleJson = _runtime.StateManager.CurrentStyleJson;
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                // ✅ 【核心修复1】剥离同步上下文，防止 HttpClient 回调尝试 Post 回 UI 线程导致死锁
+                var originalContext = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(null);
+                try
+                {
+                    // ====== 后台线程：只做 HTTP ======
+                    string aiReply;
+
+                    if (isFirst)
+                    {
+                        var startRequest = new StyleTransferRequest
+                        {
+                            SessionId = sessionId,
+                            LlmModel = string.IsNullOrEmpty(_stateManager._llmodel)
+                            ? "deepseek-chat"
+                            : _stateManager._llmodel,
+                            LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
+                            ? "https://api.deepseek.com/v1"
+                            : _stateManager._llmUrl,
+                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+                            ApiKey = _stateManager._apiKey,
+                            ImageId = imgId,
+                            CartoStyleJsonStr = _runtime.StateManager.CurrentStyleJson,
+                            LayerSemanticJsonStr = ""
+                        };
+                        AiAgentResponse resp = _aiClient.StyleTransferStart(startRequest, _stateManager._portUrl).GetAwaiter().GetResult();
+
+                        if (!resp.Success)
+                            aiReply = $"风格迁移失败: {resp.Message}";
+                        else
+                            aiReply = resp.Content;
+                    }
+                    else
+                    {
+                        var request = new StyleTransferContiRequest
+                        {
+                            SessionId = sessionId,
+                            LlmModel = string.IsNullOrEmpty(_stateManager._llmodel)
+                            ? "deepseek-chat"
+                            : _stateManager._llmodel,
+                            LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
+                            ? "https://api.deepseek.com/v1"
+                            : _stateManager._llmUrl,
+                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+                            ApiKey = _stateManager._apiKey,
+                            ImageId = imgId
+                        };
+                        AiAgentResponse resp = _aiClient.StyleTransferContinue(request, _stateManager._portUrl).GetAwaiter().GetResult();
+
+                        if (!resp.Success)
+                            aiReply = $"风格迁移失败: {resp.Message}";
+                        else
+                            aiReply = resp.Content;
+                    }
+
+                    // ====== 回到 UI 线程：只做 ArcMap COM ======
+                    this.Invoke((MethodInvoker)delegate
+                    {
+                        try
+                        {
+                            if (string.IsNullOrEmpty(aiReply))
+                            {
+                                UpdateAiBubble(aiBubble, "风格迁移返回内容为空");
+                                return;
+                            }
+
+                            _runtime.StateManager.SetCurrentStyleJson(aiReply);
+                            FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
+                            string msg = _mapDesigner.ApplyAiResultToMapFromJson(aiReply);
+
+                            if (isFirst)
+                                _stateManager.MarkChatStarted();
+                            WaitForArcMapIdle();
+                            _isStyleTransferMode = false;
+                            _currentImageId = null;
+
+                            // ====== round 快照逻辑（放这里） ======
+                            // ====== 统一轮次管理（替换原重复代码）======
+                            bool wasCleared = ManageRoundAndSnapshot(aiBubble, aiReply);
+
+                            // 如果刚触发了清理，UpdateAiBubble 仍然需要执行（显示本次操作结果）
+                            // 但注意：ClearChatPanel() 已移除所有控件，aiBubble 引用可能已失效
+                            // 因此仅在未清理时更新原气泡；若已清理，结果已通过系统气泡+新基准体现
+                            if (!wasCleared && aiBubble != null && !aiBubble.IsDisposed)
+                            {
+                                UpdateAiBubble(aiBubble, msg, true);
+                            }
+                            else if (wasCleared)
+                            {
+                                // 清理后，可选择性地将本次操作结果追加到新会话的第一条消息
+                                // （上面 ManageRoundAndSnapshot 中已添加系统提示，此处可省略）
+                                FileLogger.Info("[轮次管理] 清理后跳过原气泡更新");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            UpdateAiBubble(aiBubble, "ArcMap 错误：" + ex.Message);
+                        }
+                        finally
+                        {
+                            btnSend.Enabled = true;
+                            photoButton.Enabled = true;
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    // HTTP 层面的异常，也需要回 UI 线程报错
+                    this.Invoke((MethodInvoker)delegate
+                    {
+                        UpdateAiBubble(aiBubble, "请求错误：" + ex.Message);
+                        btnSend.Enabled = true;
+                        photoButton.Enabled = true;
+                    });
+                }
+                finally
+                {
+                    // ✅ 恢复同步上下文（良好实践）
+                    SynchronizationContext.SetSynchronizationContext(originalContext);
+                }
+            });
+        }
+
+        private void DispatchChat(string userMessage, Panel aiBubble)
+        {
+            bool isFirst = !_stateManager.HasStartedChat;
+            string sessionId = _runtime.StateManager.CurrentSessionId;
+            string currentStyleJson = _runtime.StateManager.CurrentStyleJson;
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                // ✅ 【核心修复1】剥离同步上下文，防止 HttpClient 回调尝试 Post 回 UI 线程导致死锁
+                var originalContext = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(null);
+                try
+                {
+                    // ====== 后台线程：只做 HTTP ======
+                    string aiReply;
+
+                    if (isFirst)
+                    {
+                        var request = new ChatStartRequest
+                        {
+                            SessionId = sessionId,
+                            LlmModel = string.IsNullOrEmpty(_stateManager._llmodel)
+                            ? "deepseek-chat"
+                            : _stateManager._llmodel,
+                            LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
+                            ? "https://api.deepseek.com/v1"
+                            : _stateManager._llmUrl,
+                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+                            ApiKey = _stateManager._apiKey,
+                            UserPrompt = userMessage,
+                            CartoStyleJsonStr = currentStyleJson,
+                            LayerSemanticJsonStr = ""
+                        };
+                        AiAgentResponse resp = _aiClient.StartChatAsync(request, _stateManager._portUrl).GetAwaiter().GetResult();
+                        aiReply = resp.Success ? resp.Content : $"对话失败: {resp.Message}";
+                    }
+                    else
+                    {
+                        var request = new ChatContinueRequest
+                        {
+                            SessionId = sessionId,
+                            LlmModel = string.IsNullOrEmpty(_stateManager._llmodel)
+                            ? "deepseek-chat"
+                            : _stateManager._llmodel,
+                            LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
+                            ? "https://api.deepseek.com/v1"
+                            : _stateManager._llmUrl,
+                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+                            ApiKey = _stateManager._apiKey,
+                            UserPrompt = userMessage
+                        };
+                        AiAgentResponse resp = _aiClient.ContinueChatAsync(request, _stateManager._portUrl).GetAwaiter().GetResult();
+                        aiReply = resp.Success ? resp.Content : $"对话失败: {resp.Message}";
+                    }
+
+                    // ====== 回到 UI 线程：只做 ArcMap COM ======
+                    this.Invoke((MethodInvoker)delegate
+                    {
+                        try
+                        {
+                            if (string.IsNullOrEmpty(aiReply))
+                            {
+                                UpdateAiBubble(aiBubble, "AI 返回内容为空");
+                                return;
+                            }
+
+                            _runtime.StateManager.SetCurrentStyleJson(aiReply);
+                            FileLogger.Info("[流程] 正在写入 ArcMap...");
+                            string msg = _mapDesigner.ApplyAiResultToMapFromJson(aiReply);
+
+                            if (isFirst)
+                                _stateManager.MarkChatStarted();
+
+                            // ====== round 快照逻辑（放这里） ======
+                            //int round = _stateManager.CurrentRound;
+                            //if (round <= 20)
+                            //{
+                            //    _stateManager.SaveSnapshotAsync(round, _stateManager.CurrentStyleJson);
+                            //    _stateManager.CurrentRound++;
+                            //    if (aiBubble != null)
+                            //        aiBubble.Tag = round;
+                            //}
+                            //else
+                            //{
+                            //    ClearChatPanel();
+                            //    _stateManager.CurrentRound = 1;
+                            //}
+
+                            //UpdateAiBubble(aiBubble, msg);
+                            // ====== 统一轮次管理（替换原重复代码）======
+                            bool wasCleared = ManageRoundAndSnapshot(aiBubble, aiReply);
+
+                            // 如果刚触发了清理，UpdateAiBubble 仍然需要执行（显示本次操作结果）
+                            // 但注意：ClearChatPanel() 已移除所有控件，aiBubble 引用可能已失效
+                            // 因此仅在未清理时更新原气泡；若已清理，结果已通过系统气泡+新基准体现
+                            if (!wasCleared && aiBubble != null && !aiBubble.IsDisposed)
+                            {
+                                UpdateAiBubble(aiBubble, msg, true);
+                            }
+                            else if (wasCleared)
+                            {
+                                // 清理后，可选择性地将本次操作结果追加到新会话的第一条消息
+                                // （上面 ManageRoundAndSnapshot 中已添加系统提示，此处可省略）
+                                FileLogger.Info("[轮次管理] 清理后跳过原气泡更新");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            UpdateAiBubble(aiBubble, "ArcMap 错误：" + ex.Message);
+                        }
+                        finally
+                        {
+                            btnSend.Enabled = true;
+                            photoButton.Enabled = true;
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    this.Invoke((MethodInvoker)delegate
+                    {
+                        UpdateAiBubble(aiBubble, "请求错误：" + ex.Message);
+                        btnSend.Enabled = true;
+                        photoButton.Enabled = true;
+                    });
+                }
+                finally
+                {
+                    // ✅ 恢复同步上下文（良好实践）
+                    SynchronizationContext.SetSynchronizationContext(originalContext);
+                }
+            });
+        }
+
+        private void DispatchUploadImage(Panel aiBubble)
+        {
+            bool isFirst = !_stateManager.HasStartedChat;
+            string sessionId = _runtime.StateManager.CurrentSessionId;
+            string currentStyleJson = _runtime.StateManager.CurrentStyleJson;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                // ✅ 【核心修复1】剥离同步上下文，防止 HttpClient 回调尝试 Post 回 UI 线程导致死锁
+                var originalContext = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(null);
+                try
+                {
+                    string aiReply;
+
+                    if (isFirst)
+                    {
+                        var request = new UploadStyleImageInitRequest
+                        {
+                            SessionId = sessionId,
+                            LlmModel = string.IsNullOrEmpty(_stateManager._llmodel)
+                            ? "deepseek-chat"
+                            : _stateManager._llmodel,
+                            LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
+                            ? "https://api.deepseek.com/v1"
+                            : _stateManager._llmUrl,
+                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+                            ApiKey = _stateManager._apiKey,
+                            StyleImage = _stateManager.UploadImage,              // base64 字符串
+                            CartoStyleJsonStr = currentStyleJson,
+                            LayerSemanticJsonStr = "{}"
+                        };
+                        // ====== 日志：看清请求体 ======
+                        FileLogger.Info($"[发送] session_id={request.SessionId}");
+                        FileLogger.Info($"[发送] llm_model={request.LlmModel}");
+                        FileLogger.Info($"[发送] style_image length={request.StyleImage?.Length}");
+                        FileLogger.Info($"[发送] carto_style_json_str length={request.CartoStyleJsonStr?.Length}");
+                        FileLogger.Info($"[发送] layer_semantic_json_str={request.LayerSemanticJsonStr}");
+                        AiAgentResponse resp = _aiClient.UploadStyleImageStart(request, _stateManager._portUrl)
+                            .GetAwaiter().GetResult();
+                        aiReply = resp.Success ? resp.Content : $"失败: {resp.Message}";
+                    }
+                    else
+                    {
+                        var request = new UploadStyleImageContinueRequest
+                        {
+                            SessionId = sessionId,
+                            LlmModel = string.IsNullOrEmpty(_stateManager._llmodel)
+                            ? "deepseek-chat"
+                            : _stateManager._llmodel,
+                            LlmUrl = string.IsNullOrEmpty(_stateManager._llmUrl)      // ✅ 判断 _llmUrl 而非 _llmodel
+                            ? "https://api.deepseek.com/v1"
+                            : _stateManager._llmUrl,
+                            //ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+                            ApiKey = _stateManager._apiKey,
+                            StyleImage = _stateManager.UploadImage             // base64 字符串
+                        };
+                        AiAgentResponse resp = _aiClient.UploadStyleImageContinue(request, _stateManager._portUrl)
+                            .GetAwaiter().GetResult();
+                        aiReply = resp.Success ? resp.Content : $"失败: {resp.Message}";
+                    }
+
+                    // ====== 回到 UI 线程：只做 ArcMap COM ======
+                    this.Invoke((MethodInvoker)delegate
+                    {
+                        try
+                        {
+                            if (string.IsNullOrEmpty(aiReply))
+                            {
+                                UpdateAiBubble(aiBubble, "本地照片风格迁移返回内容为空");
+                                return;
+                            }
+                            FileLogger.Info($"返回的结果{aiReply}");
+                            _runtime.StateManager.SetCurrentStyleJson(aiReply);
+                            FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
+                            string msg = _mapDesigner.ApplyAiResultToMapFromJson(aiReply);
+
+                            if (isFirst)
+                                _stateManager.MarkChatStarted();
+                            WaitForArcMapIdle();
+                            _isUploadStyleTransfer = false;
+                            _currentImageId = null;
+
+                            // ====== round 快照逻辑（放这里） ======
+                            // ====== 统一轮次管理（替换原重复代码）======
+                            bool wasCleared = ManageRoundAndSnapshot(aiBubble, aiReply);
+
+                            // 如果刚触发了清理，UpdateAiBubble 仍然需要执行（显示本次操作结果）
+                            // 但注意：ClearChatPanel() 已移除所有控件，aiBubble 引用可能已失效
+                            // 因此仅在未清理时更新原气泡；若已清理，结果已通过系统气泡+新基准体现
+                            if (!wasCleared && aiBubble != null && !aiBubble.IsDisposed)
+                            {
+                                UpdateAiBubble(aiBubble, msg, true);
+                            }
+                            else if (wasCleared)
+                            {
+                                // 清理后，可选择性地将本次操作结果追加到新会话的第一条消息
+                                // （上面 ManageRoundAndSnapshot 中已添加系统提示，此处可省略）
+                                FileLogger.Info("[轮次管理] 清理后跳过原气泡更新");
+                            }                           
+                        }
+                        catch (Exception ex)
+                        {
+                            UpdateAiBubble(aiBubble, "ArcMap 错误：" + ex.Message);
+                        }
+                        finally
+                        {
+                            btnSend.Enabled = true;
+                            photoButton.Enabled = true;
+                        }
+                    });                
+                }
+                catch (Exception ex)
+                {
+                    this.Invoke((MethodInvoker)delegate
+                    {
+                        UpdateAiBubble(aiBubble, "请求错误：" + ex.Message);
+                        btnSend.Enabled = true;
+                        photoButton.Enabled = true;
+                    });
+                }
+                finally
+                {
+                    // ✅ 恢复同步上下文（良好实践）
+                    SynchronizationContext.SetSynchronizationContext(originalContext);
+                }
+            });
+        }
         private void txtLog_TextChanged(object sender, EventArgs e)
         {
 
@@ -558,6 +1145,45 @@ namespace MxdJsonExporter
         private void txtUserInput_TextChanged_1(object sender, EventArgs e)
         {
 
+        }
+
+        // 这个button主要是为了选择图片数据（用一个全局状态变量承载这个image文件）
+        private void photoButton_Click(object sender, EventArgs e)
+        {
+            var dialog = new OpenFileDialog();
+            dialog.Filter = "图片文件|*.jpg;*.jpeg;*.png;*.webp";
+
+            if (dialog.ShowDialog() != DialogResult.OK)
+                return;  // 用户取消，直接退出
+
+            try
+            {
+                byte[] imageBytes = File.ReadAllBytes(dialog.FileName);
+                if (imageBytes == null || imageBytes.Length == 0)
+                {
+                    MessageBox.Show("读取文件为空", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                string styleImageBase64 = Convert.ToBase64String(imageBytes);
+                _stateManager.UploadImage = styleImageBase64;
+
+                string fileName = System.IO.Path.GetFileNameWithoutExtension(dialog.FileName);
+
+                SafeInvoke(() =>
+                {
+                    if (txtUserInput != null)
+                    {
+                        txtUserInput.Text = $"[本地图片风格迁移指令] 已选图片：{fileName}";
+                        txtUserInput.Focus();
+                    }
+                });
+                _isUploadStyleTransfer = true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"文件读取失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }

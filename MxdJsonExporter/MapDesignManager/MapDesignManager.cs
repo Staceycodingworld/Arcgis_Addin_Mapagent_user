@@ -73,15 +73,18 @@ namespace MxdJsonExporter
         }
 
         //应用智能设计的样式到当前MXD上
-        private void ApplyJsonToMap(IMap map, string aiResultJson)
+        private string ApplyJsonToMap(IMap map, string aiResultJson)
         {
-           
+            string msg = "";
             // 日志点1：记录原始输入长度
             FileLogger.Info($"[ApplyJsonToMap] 收到JSON，长度: {aiResultJson?.Length ?? 0}");
             // 诊断D：在处理前清空 Windows 消息队列，看是否能缓解
             Application.DoEvents();
             FileLogger.Info("[诊断D] DoEvents 完成");
-            if (string.IsNullOrWhiteSpace(aiResultJson) || map == null) return;
+            if (string.IsNullOrWhiteSpace(aiResultJson) || map == null)
+            {
+                msg = "执行失败：AI返回结果为空或没有加载mxd！";
+            }
 
             JObject cartoMap;
             try
@@ -92,7 +95,8 @@ namespace MxdJsonExporter
             {
                 Console.WriteLine($"❌ JSON解析失败: {ex.Message}");
                 FileLogger.Error($"[ApplyJsonToMap] Parse Error: {ex.Message} | 预览: {aiResultJson.Substring(0, Math.Min(200, aiResultJson.Length))}");
-                return;
+                msg = $"❌ JSON解析失败: {ex.Message}";
+                return msg;
             }
 
             // 安全获取 layers
@@ -100,7 +104,8 @@ namespace MxdJsonExporter
             if (layersToken == null || layersToken.Type != JTokenType.Array)
             {
                 FileLogger.Warn($"[ApplyJsonToMap] 'layers' 非数组，实际类型: {layersToken?.Type}, 值: {layersToken}");
-                return;
+                msg = $"[ApplyJsonToMap] 'layers' 非数组，实际类型: {layersToken?.Type}, 值: {layersToken}";
+                return msg;
             }
 
             JArray layersArray = (JArray)layersToken;
@@ -269,7 +274,8 @@ namespace MxdJsonExporter
             }
             FileLogger.Info($"[计时] ApplyJsonToMap 总耗时={sw.ElapsedMilliseconds}ms");
             FileLogger.Info($"[GDI] RefreshMap 后 GDI句柄数: {proc.HandleCount}");
-
+            msg = "任务执行完成！";
+            return msg;
         }
 
         // 建立索引去查找
@@ -287,13 +293,14 @@ namespace MxdJsonExporter
         }
 
         // 由于现在直接传json
-        private string ApplyAiResultToMapFromJson(string aiResultJson)
+        public string ApplyAiResultToMapFromJson(string aiResultJson)
         {
             IMap currentMap = _runtime.MxDocument.FocusMap;
             FileLogger.Info("获取了当前地图准备应用样式；。");
-            ApplyJsonToMap(currentMap, aiResultJson);
+            string msg = "";
+            msg = ApplyJsonToMap(currentMap, aiResultJson);
 
-            return "任务执行完成！";
+            return msg;
         }
 
         // 一个公共的提取当前MXD并应用
@@ -332,128 +339,128 @@ namespace MxdJsonExporter
         /// <summary>
         /// 全流程启动制图 - 这里是初次开启对话要调用的
         /// </summary>
-        public async Task<string> RunFullPipelineAsync(string userPrompt)
-        {
-            if (!Directory.Exists(_runtime.WorkspaceDir)) Directory.CreateDirectory(_runtime.WorkspaceDir);
+        //public async Task<string> RunFullPipelineAsync(string userPrompt)
+        //{
+        //    if (!Directory.Exists(_runtime.WorkspaceDir)) Directory.CreateDirectory(_runtime.WorkspaceDir);
         
-            // 注意：因为你的 API 接收的是 output_dir，所以我们在临时目录下建个子文件夹
-            string msg = null;
+        //    // 注意：因为你的 API 接收的是 output_dir，所以我们在临时目录下建个子文件夹
+        //    string msg = null;
 
-            try
-            {             
-                // ==========================================
-                // 通过 MapDesignerClient 调用 AI 智能体！
-                // ==========================================
-                Console.WriteLine("[流程] 3. 正在呼叫 AI 大脑进行设计...");
-                // ✔ 读取 JSON 内容（不是路径）
-                string cartoJson = File.ReadAllText(
-                    _runtime.StateManager.CurrentStyleJsonPath,
-                    Encoding.UTF8
-                );
-                // 注意这里：传给 AI 的 json_path 是经过 Adapter 转换后的标准 JSON！
-                // 封装请求参数
-                FileLogger.Info($"sessionid is:{_runtime.StateManager.CurrentSessionId} ");
-                var startRequest = new ChatStartRequest
-                {
-                    SessionId = _runtime.StateManager.CurrentSessionId,
-                    LlmModel = "deepseek - chat",
-                    ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
-                    UserPrompt = userPrompt,
-                    CartoStyleJsonStr = cartoJson,
-                    LayerSemanticJsonStr = ""
-                };
+        //    try
+        //    {             
+        //        // ==========================================
+        //        // 通过 MapDesignerClient 调用 AI 智能体！
+        //        // ==========================================
+        //        Console.WriteLine("[流程] 3. 正在呼叫 AI 大脑进行设计...");
+        //        // ✔ 读取 JSON 内容（不是路径）
+        //        string cartoJson = File.ReadAllText(
+        //            _runtime.StateManager.CurrentStyleJsonPath,
+        //            Encoding.UTF8
+        //        );
+        //        // 注意这里：传给 AI 的 json_path 是经过 Adapter 转换后的标准 JSON！
+        //        // 封装请求参数
+        //        FileLogger.Info($"sessionid is:{_runtime.StateManager.CurrentSessionId} ");
+        //        var startRequest = new ChatStartRequest
+        //        {
+        //            SessionId = _runtime.StateManager.CurrentSessionId,
+        //            LlmModel = "deepseek - chat",
+        //            ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+        //            UserPrompt = userPrompt,
+        //            CartoStyleJsonStr = cartoJson,
+        //            LayerSemanticJsonStr = ""
+        //        };
 
-                // ✔ 调用 AI
-                AiAgentResponse aiResponse = _aiClient.StartChatAsync(startRequest);
+        //        // ✔ 调用 AI
+        //        AiAgentResponse aiResponse = await _aiClient.StartChatAsync(startRequest);
 
-                //FileLogger.Info(aiResponse.ToString());
-                // ❌ 失败处理
-                if (!aiResponse.Success)
-                {
-                    string errorMsg = aiResponse.ErrorCode != 0
-                        ? aiResponse.ErrorCode.ToString()
-                        : aiResponse.Message;
+        //        //FileLogger.Info(aiResponse.ToString());
+        //        // ❌ 失败处理
+        //        if (!aiResponse.Success)
+        //        {
+        //            string errorMsg = aiResponse.ErrorCode != 0
+        //                ? aiResponse.ErrorCode.ToString()
+        //                : aiResponse.Message;
 
-                    FileLogger.Info($"[C# Client] 开启对话失败: {errorMsg}");
-                    return errorMsg;
-                }
+        //            FileLogger.Info($"[C# Client] 开启对话失败: {errorMsg}");
+        //            return errorMsg;
+        //        }
 
 
-                // ✔ 正确获取结果
-                string respContent = aiResponse.Content;
+        //        // ✔ 正确获取结果
+        //        string respContent = aiResponse.Content;
                 
-                if (respContent == null)
-                {
-                    FileLogger.Info("AI 返回内容为空");
-                    return "AI 返回内容为空";
-                }
+        //        if (respContent == null)
+        //        {
+        //            FileLogger.Info("AI 返回内容为空");
+        //            return "AI 返回内容为空";
+        //        }
 
-                _runtime.StateManager.SetCurrentStyleJson(respContent);
-                // ✔ 这里直接应用结果（不再依赖 outputFiles）
+        //        _runtime.StateManager.SetCurrentStyleJson(respContent);
+        //        // ✔ 这里直接应用结果（不再依赖 outputFiles）
 
-                FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
+        //        FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
 
-                msg = ApplyAiResultToMapFromJson(respContent);
+        //        msg = ApplyAiResultToMapFromJson(respContent);
 
-                return msg;
+        //        return msg;
 
 
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"流程中断: {ex.Message}", "发生错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                throw;
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        MessageBox.Show($"流程中断: {ex.Message}", "发生错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        //        throw;
                 
-            }
-        }
+        //    }
+        //}
 
-        /// <summary>
-        /// 测试：多轮对话 (微调样式)
-        /// </summary>
-        public async Task<string> RefineMapStyleAsync(string followUpPrompt)
-        {
-            if (!_runtime.StateManager.IsConversationStarted)
-                throw new InvalidOperationException("请先开启新对话！");
+        ///// <summary>
+        ///// 测试：多轮对话 (微调样式)
+        ///// </summary>
+        //public async Task<string> RefineMapStyleAsync(string followUpPrompt)
+        //{
+        //    if (!_runtime.StateManager.IsConversationStarted)
+        //        throw new InvalidOperationException("请先开启新对话！");
 
-            try
-            {
-                Console.WriteLine("[流程] 正在发送继续对话请求...");
-                var continueRequest = new ChatContinueRequest
-                {
-                    SessionId = _runtime.StateManager.CurrentSessionId,
-                    ApiKey = "",
-                    UserPrompt = followUpPrompt
-                };
+        //    try
+        //    {
+        //        Console.WriteLine("[流程] 正在发送继续对话请求...");
+        //        var continueRequest = new ChatContinueRequest
+        //        {
+        //            SessionId = _runtime.StateManager.CurrentSessionId,
+        //            ApiKey = "",
+        //            UserPrompt = followUpPrompt
+        //        };
                 
-                // ✔ 调用 continue API（返回 AiAgentResponse）
-                AiAgentResponse aiResponse = _aiClient.ContinueChatAsync(continueRequest);
+        //        // ✔ 调用 continue API（返回 AiAgentResponse）
+        //        AiAgentResponse aiResponse = await _aiClient.ContinueChatAsync(continueRequest);
 
-                if (!aiResponse.Success)
-                {
-                    return $"继续对话失败: {aiResponse.Message}";
-                }
+        //        if (!aiResponse.Success)
+        //        {
+        //            return $"继续对话失败: {aiResponse.Message}";
+        //        }
 
-                // ✔ 获取 AI 返回的 JSON
-                string resultJson = aiResponse.Content;
+        //        // ✔ 获取 AI 返回的 JSON
+        //        string resultJson = aiResponse.Content;
 
-                if (resultJson == null)
-                {
-                    return "AI 返回内容为空";
-                }
-                _runtime.StateManager.SetCurrentStyleJson(resultJson);
+        //        if (resultJson == null)
+        //        {
+        //            return "AI 返回内容为空";
+        //        }
+        //        _runtime.StateManager.SetCurrentStyleJson(resultJson);
 
-                Console.WriteLine("[流程] 正在应用更新样式到地图...");
+        //        Console.WriteLine("[流程] 正在应用更新样式到地图...");
 
-                // ✔ 直接应用 JSON，不再走文件
-                string msg = ApplyAiResultToMapFromJson(resultJson);
+        //        // ✔ 直接应用 JSON，不再走文件
+        //        string msg = ApplyAiResultToMapFromJson(resultJson);
 
-                return msg;
-            }
-            catch (Exception ex)
-            {
-                return $"继续对话异常: {ex.Message}";
-            }
-        }
+        //        return msg;
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        return $"继续对话异常: {ex.Message}";
+        //    }
+        //}
 
         /// <summary>
         /// 测试：重置/清空上下文
@@ -470,142 +477,142 @@ namespace MxdJsonExporter
             }
 
             // 调用新的 ClearChatAsync，传入 session_id
-            _aiClient.ClearChatAsync(currentSessionId);         
+            _aiClient.ClearChatAsync(currentSessionId, _runtime.StateManager._portUrl);         
 
             Console.WriteLine("[流程] 对话已清空，系统重置。");
         }
 
         // --- 辅助方法：调用 Python CLI ---
         // 这里风格迁移应用会在这里有函数接口
-        public string StartStyleTransfer(string image_id)
-        {
+        //public string StartStyleTransfer(string image_id)
+        //{
 
-            try
-            {
-                FileLogger.Info(" 初次使用风格迁移进行设计...");
-                // ✔ 读取 JSON 内容（不是路径）
-                //string cartoJson = File.ReadAllText(
-                //    _runtime.StateManager.CurrentStyleJsonPath,
-                //    Encoding.UTF8
-                //);
-                // 注意这里：传给 AI 的 json_path 是经过 Adapter 转换后的标准 JSON！
-                // 封装请求参数
-                FileLogger.Info($"sessionid is:{_runtime.StateManager.CurrentSessionId} ");
-                var startRequest = new StyleTransferRequest
-                {
-                    SessionId = _runtime.StateManager.CurrentSessionId,
-                    LlmModel = "deepseek - chat",
-                    ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
-                    ImageId = image_id,
-                    CartoStyleJsonStr = _runtime.StateManager.CurrentStyleJson,
-                    LayerSemanticJsonStr = ""
-                };
+        //    try
+        //    {
+        //        FileLogger.Info(" 初次使用风格迁移进行设计...");
+        //        // ✔ 读取 JSON 内容（不是路径）
+        //        //string cartoJson = File.ReadAllText(
+        //        //    _runtime.StateManager.CurrentStyleJsonPath,
+        //        //    Encoding.UTF8
+        //        //);
+        //        // 注意这里：传给 AI 的 json_path 是经过 Adapter 转换后的标准 JSON！
+        //        // 封装请求参数
+        //        FileLogger.Info($"sessionid is:{_runtime.StateManager.CurrentSessionId} ");
+        //        var startRequest = new StyleTransferRequest
+        //        {
+        //            SessionId = _runtime.StateManager.CurrentSessionId,
+        //            LlmModel = "deepseek - chat",
+        //            ApiKey = "sk-2ef5be252f474ac79d98dd4610f5028b",
+        //            ImageId = image_id,
+        //            CartoStyleJsonStr = _runtime.StateManager.CurrentStyleJson,
+        //            LayerSemanticJsonStr = ""
+        //        };
 
-                // ✔ 调用 AI
-                //AiAgentResponse aiResponse = _aiClient.StyleTransferStartSync(startRequest);
-                // ✅ 核心改动：在后台线程池执行异步 HTTP，并在当前主线程同步阻塞等待结果
-                // 这样既不会冻结 UI 消息循环（如果配合 BackgroundWorker 使用），
-                // 又彻底避免了 await 恢复时破坏 ArcMap 渲染上下文
-                AiAgentResponse aiResponse = Task.Run(() => _aiClient.StyleTransferStart(startRequest))
-                    .GetAwaiter()
-                    .GetResult();
-
-
-                // ❌ 失败处理
-                if (!aiResponse.Success)
-                {
-                    string errorMsg = aiResponse.ErrorCode != 0
-                        ? aiResponse.ErrorCode.ToString()
-                        : aiResponse.Message;
-
-                    FileLogger.Info($"风格迁移失败: {errorMsg}");
-                }
+        //        // ✔ 调用 AI
+        //        //AiAgentResponse aiResponse = _aiClient.StyleTransferStartSync(startRequest);
+        //        // ✅ 核心改动：在后台线程池执行异步 HTTP，并在当前主线程同步阻塞等待结果
+        //        // 这样既不会冻结 UI 消息循环（如果配合 BackgroundWorker 使用），
+        //        // 又彻底避免了 await 恢复时破坏 ArcMap 渲染上下文
+        //        AiAgentResponse aiResponse = Task.Run(() => _aiClient.StyleTransferStart(startRequest))
+        //            .GetAwaiter()
+        //            .GetResult();
 
 
-                //// ✔ 正确获取结果
-                string respContent = aiResponse.Content;
+        //        // ❌ 失败处理
+        //        if (!aiResponse.Success)
+        //        {
+        //            string errorMsg = aiResponse.ErrorCode != 0
+        //                ? aiResponse.ErrorCode.ToString()
+        //                : aiResponse.Message;
 
-                // 用本地文件替代（验证渲染本身不导致循环）
-                //string respContent = File.ReadAllText(
-                //    @"E:\Arcgis10.8\0606dist\dist\output\design_plan.json",
-                //    Encoding.UTF8
-                //);
-                if (respContent == null)
-                {
-                    FileLogger.Info("风格迁移返回内容为空");
-                }
-                _runtime.StateManager.SetCurrentStyleJson(respContent);
-
-                // ✔ 这里直接应用结果（不再依赖 outputFiles）
-
-                FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
-
-                string msg = ApplyAiResultToMapFromJson(respContent);
-                return msg;
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"流程中断: {ex.Message}", "发生错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                throw;
-            }
-
-        }
-
-        // 风格迁移继续对话接口
-        public string ContinueStyleTransfer(string image_id)
-        {
-            try
-            {
-                FileLogger.Info(" 继续使用风格迁移进行设计...");
-                FileLogger.Info($"当前的session_id为{_runtime.StateManager.CurrentSessionId}");
-                var continueRequest = new StyleTransferContiRequest
-                {
-                    SessionId = _runtime.StateManager.CurrentSessionId,
-                    ImageId = image_id
-
-                };
-                // ✔ 调用 AI   
-                AiAgentResponse aiResponse = Task.Run(() => _aiClient.StyleTransferContinue(continueRequest))
-                    .GetAwaiter()
-                    .GetResult();
-
-                // ❌ 失败处理
-                if (!aiResponse.Success)
-                {
-                    string errorMsg = aiResponse.ErrorCode != 0
-                        ? aiResponse.ErrorCode.ToString()
-                        : aiResponse.Message;
-
-                    FileLogger.Info($"风格迁移失败: {errorMsg}");
-                }
+        //            FileLogger.Info($"风格迁移失败: {errorMsg}");
+        //        }
 
 
-                // ✔ 正确获取结果
-                string respContent = aiResponse.Content;
+        //        //// ✔ 正确获取结果
+        //        string respContent = aiResponse.Content;
 
-                // 用本地文件替代（验证渲染本身不导致循环）
-                //string respContent = File.ReadAllText(
-                //    @"E:\Arcgis10.8\0606dist\dist\output\design_plan.json",
-                //    Encoding.UTF8
-                //);
-                if (respContent == null)
-                {
-                    FileLogger.Info("风格迁移返回内容为空");
-                }
-                _runtime.StateManager.SetCurrentStyleJson(respContent);
-                // ✔ 这里直接应用结果（不再依赖 outputFiles）
+        //        // 用本地文件替代（验证渲染本身不导致循环）
+        //        //string respContent = File.ReadAllText(
+        //        //    @"E:\Arcgis10.8\0606dist\dist\output\design_plan.json",
+        //        //    Encoding.UTF8
+        //        //);
+        //        if (respContent == null)
+        //        {
+        //            FileLogger.Info("风格迁移返回内容为空");
+        //        }
+        //        _runtime.StateManager.SetCurrentStyleJson(respContent);
 
-                FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
+        //        // ✔ 这里直接应用结果（不再依赖 outputFiles）
 
-                string msg = ApplyAiResultToMapFromJson(respContent);
-                return msg;
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"流程中断: {ex.Message}", "发生错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                throw;
-            }
-        }
+        //        FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
+
+        //        string msg = ApplyAiResultToMapFromJson(respContent);
+        //        return msg;
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        MessageBox.Show($"流程中断: {ex.Message}", "发生错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        //        throw;
+        //    }
+
+        //}
+
+        //// 风格迁移继续对话接口
+        //public string ContinueStyleTransfer(string image_id)
+        //{
+        //    try
+        //    {
+        //        FileLogger.Info(" 继续使用风格迁移进行设计...");
+        //        FileLogger.Info($"当前的session_id为{_runtime.StateManager.CurrentSessionId}");
+        //        var continueRequest = new StyleTransferContiRequest
+        //        {
+        //            SessionId = _runtime.StateManager.CurrentSessionId,
+        //            ImageId = image_id
+
+        //        };
+        //        // ✔ 调用 AI   
+        //        AiAgentResponse aiResponse = Task.Run(() => _aiClient.StyleTransferContinue(continueRequest))
+        //            .GetAwaiter()
+        //            .GetResult();
+
+        //        // ❌ 失败处理
+        //        if (!aiResponse.Success)
+        //        {
+        //            string errorMsg = aiResponse.ErrorCode != 0
+        //                ? aiResponse.ErrorCode.ToString()
+        //                : aiResponse.Message;
+
+        //            FileLogger.Info($"风格迁移失败: {errorMsg}");
+        //        }
+
+
+        //        // ✔ 正确获取结果
+        //        string respContent = aiResponse.Content;
+
+        //        // 用本地文件替代（验证渲染本身不导致循环）
+        //        //string respContent = File.ReadAllText(
+        //        //    @"E:\Arcgis10.8\0606dist\dist\output\design_plan.json",
+        //        //    Encoding.UTF8
+        //        //);
+        //        if (respContent == null)
+        //        {
+        //            FileLogger.Info("风格迁移返回内容为空");
+        //        }
+        //        _runtime.StateManager.SetCurrentStyleJson(respContent);
+        //        // ✔ 这里直接应用结果（不再依赖 outputFiles）
+
+        //        FileLogger.Info("[流程] 4. 正在写入 ArcMap...");
+
+        //        string msg = ApplyAiResultToMapFromJson(respContent);
+        //        return msg;
+        //    }
+        //    catch (Exception ex)
+        //    {
+        //        MessageBox.Show($"流程中断: {ex.Message}", "发生错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        //        throw;
+        //    }
+        //}
 
         /// <summary>
         /// 业务方法：获取风格图库
@@ -620,7 +627,7 @@ namespace MxdJsonExporter
             // 1. 检查当前 Session 是否有效
             // 2. 记录日志
             // 3. 缓存处理
-            return await _aiClient.GetStyleGalleryAsync(page, pageSize, category, keyword);
+            return await _aiClient.GetStyleGalleryAsync(_runtime.StateManager._portUrl, page, pageSize, category, keyword);
         }
 
         // MapDesignManager.cs
